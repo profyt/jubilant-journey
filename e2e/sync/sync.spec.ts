@@ -109,7 +109,11 @@ for (const mode of ['shared', 'dedicated'] as const) {
   });
 }
 
-test('edits made apart are merged and both devices converge', async ({ browser, baseURL }) => {
+for (const first of ['earlier', 'later'] as const) {
+test(`edits made apart are merged when the ${first} edit syncs first`, async ({
+  browser,
+  baseURL,
+}) => {
   const user = `e2e-${randomUUID()}`;
   const a = await openDevice(browser, baseURL!, user);
   const b = await openDevice(browser, baseURL!, user);
@@ -120,8 +124,13 @@ test('edits made apart are merged and both devices converge', async ({ browser, 
   await call(b, 'pauseSync');
   await put(b, { id: '1', title: 'base', titleBy: 0, text: 'by b', textBy: 1 });
   await put(a, { id: '1', title: 'by a', titleBy: 1, text: 'base', textBy: 0 });
-  await call(a, 'resumeSync');
-  await call(b, 'resumeSync');
+  // `b` made the earlier edit, `a` the later one.
+  for (const page of first === 'earlier' ? [b, a] : [a, b]) {
+    await call(page, 'resumeSync');
+    await expect
+      .poll(async () => ((await call(page, 'getSyncStatus')) as any).pending)
+      .toBe(0);
+  }
 
   const merged = { title: 'by a', text: 'by b' };
   await expect.poll(() => get(a, '1')).toMatchObject(merged);
@@ -134,6 +143,7 @@ test('edits made apart are merged and both devices converge', async ({ browser, 
     .toEqual([0, 0]);
   expect(await get(a, '1')).toEqual(await get(b, '1'));
 });
+}
 
 test('a large backlog arrives complete on a new device', async ({ browser, baseURL }) => {
   const user = `e2e-${randomUUID()}`;
