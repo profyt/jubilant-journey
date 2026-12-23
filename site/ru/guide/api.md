@@ -211,7 +211,7 @@ interface FetchSyncConfig {
 |-----|----------|
 | `NotFound` | Документ не найден при delete |
 | `WorkerDead` | SharedWorker / Worker не загрузился |
-| `SchemaMismatch` | Другая схема для того же `dbName` |
+| `SchemaMismatch` | Несовместимое изменение схемы для того же `dbName` (другой `keyPath` или ключ индекса). Новые коллекции и индексы добавляются автоматически. |
 | `NotConnected` | Порт закрыт |
 | `Timeout` | RPC превысил таймаут (по умолчанию 30 с) |
 | `InvalidRequest` | Неизвестный запрос или abort |

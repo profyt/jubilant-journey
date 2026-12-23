@@ -136,7 +136,7 @@ function nav(prefix: '' | '/ru'): DefaultTheme.NavItem[] {
 export default defineConfig({
   title: 'worker-sync-db',
   description:
-    'Offline-first IndexedDB for web apps — multi-tab live updates and bring-your-own sync.',
+    'Offline-first IndexedDB that syncs with your own API — durable queue, retries, one sync runner for all tabs.',
   base,
   cleanUrls: true,
   lastUpdated: true,
@@ -171,7 +171,7 @@ export default defineConfig({
       lang: 'en',
       title: 'worker-sync-db',
       description:
-        'Offline-first IndexedDB for web apps — multi-tab live updates and bring-your-own sync.',
+        'Offline-first IndexedDB that syncs with your own API — durable queue, retries, one sync runner for all tabs.',
       themeConfig: {
         siteTitle: 'worker-sync-db',
         nav: nav(''),
@@ -186,7 +186,7 @@ export default defineConfig({
         },
         footer: {
           message:
-            'MIT License · offline-first IndexedDB with SharedWorker sync',
+            'MIT License · offline-first IndexedDB that syncs with your own API',
           copyright: 'Copyright © worker-sync-db contributors',
         },
         outline: {
@@ -214,7 +214,7 @@ export default defineConfig({
       link: '/ru/',
       title: 'worker-sync-db',
       description:
-        'Offline-first IndexedDB для веб-приложений — живые обновления во всех вкладках и синхронизация с вашим API.',
+        'Offline-first IndexedDB для веб-приложений: синхронизация с вашим API, надёжная очередь и повторы.',
       themeConfig: {
         siteTitle: 'worker-sync-db',
         nav: nav('/ru'),

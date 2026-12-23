@@ -4,11 +4,11 @@ Prepared text for a careful PR/issue against community “awesome local-first”
 
 ## Suggested one-liner
 
-**[worker-sync-db](https://github.com/profyt/jubilant-journey)** — Offline-first IndexedDB for the browser with SharedWorker multi-tab live updates and bring-your-own push/pull sync (TypeScript, optional React hooks). [Docs](https://profyt.github.io/jubilant-journey/docs/) · [Demo](https://profyt.github.io/jubilant-journey/)
+**[worker-sync-db](https://github.com/profyt/jubilant-journey)** — Small library that keeps browser IndexedDB in sync with your own API: durable ordered queue, retries, cursor pulls, one sync runner for all tabs (TypeScript, optional React hooks). [Docs](https://profyt.github.io/jubilant-journey/docs/) · [Demo](https://profyt.github.io/jubilant-journey/)
 
 ## Longer blurb (optional)
 
-Browser-only local database: typed collections, soft deletes, last-write-wins sync to *your* API (delegate adapter or REST URLs). Not a hosted sync product and not a CRDT layer — choose it when multi-tab SharedWorker fan-out + BYO sync matter more than Dexie Cloud / Firebase lock-in.
+Browser-only local database: typed collections, soft deletes, last-write-wins sync to *your* API (delegate adapter or REST URLs). Not a hosted sync product and not a CRDT layer — choose it when you want to sync with a backend you already run. For local storage alone, Dexie is the more mature choice and also updates across tabs.
 
 ## Checklist before opening an external PR
 

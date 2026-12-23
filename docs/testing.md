@@ -80,7 +80,7 @@ npx playwright install webkit
 npm run bench:webkit
 ```
 
-Separate Playwright config (`e2e/bench/playwright.webkit.config.ts`): put/get + cross-tab fan-out on Desktop Safari / Playwright WebKit. CI job `webkit-smoke` is a **hard gate** (retries=3 in CI). SharedWorker may fall back to dedicated + BroadcastChannel — both paths are accepted (`getWorkerMode()` / `getCrossTabTransport()`).
+Separate Playwright config (`e2e/bench/playwright.webkit.config.ts`): put/get + cross-tab fan-out on Desktop Safari / Playwright WebKit. CI job `webkit-smoke` is a **hard gate** (retries=3 in CI). Playwright WebKit runs with `workerMode: shared`; the dedicated + BroadcastChannel fallback is accepted too (`getWorkerMode()` / `getCrossTabTransport()`).
 
 ## Marketing benchmark
 
@@ -95,7 +95,7 @@ Publishable Chromium comparison for README / docs (ops/s, latency, cross-tab fan
 | Side | Path | Role |
 |------|------|------|
 | worker-sync-db | `createDatabase` + SharedWorker → IndexedDB | Product under test |
-| Dexie | Main-thread IndexedDB | Honest single-tab baseline on the same storage layer |
+| Dexie | Main-thread IndexedDB | Single-tab CRUD baseline on the same storage layer |
 
 ### What is comparable
 
@@ -104,7 +104,7 @@ Publishable Chromium comparison for README / docs (ops/s, latency, cross-tab fan
 
 ### What is not comparable
 
-- **Multi-tab live subscribe** — measured only for worker-sync-db (Dexie column is “—”). Do not claim “faster than Dexie at multi-tab.”
+- **Cross-tab live updates** — measured only for worker-sync-db. Dexie supports them too (`liveQuery`, since 3.2), but that path is not measured. Do not claim “faster than Dexie at multi-tab” or that Dexie lacks it.
 - Remote sync / queue (covered by regression benches, not marketing copy).
 - CI absolute numbers vs a laptop run — regenerate both sides together before publishing.
 

@@ -1,10 +1,10 @@
 # Несколько вкладок
 
-worker-sync-db синхронизирует все открытые вкладки одного origin через **SharedWorker**, имя которого задаётся `dbName`.
+worker-sync-db обновляет все открытые вкладки одного origin через **SharedWorker**, имя которого задаётся `dbName`. Он же синхронизирует данные с сервером — один раз за все вкладки.
 
 ## Как это работает
 
-1. Каждая вкладка вызывает `createDatabase` с одной и той же `schema` и `dbName`.
+1. Каждая вкладка вызывает `createDatabase` с одним и тем же `dbName`.
 2. Вкладки подключаются к одному SharedWorker (если браузер его поддерживает).
 3. Локальные `put` / `delete` пишут в IndexedDB внутри worker.
 4. Worker рассылает события `change` портам, которые вызвали `subscribe` на эту коллекцию.
@@ -24,15 +24,15 @@ React: [`useQuery`](/ru/guide/react) подписывается за вас; [`u
 | Требование | Зачем |
 |------------|-------|
 | Один `dbName` | Scope SharedWorker + имя IndexedDB |
-| Одна `schema` | Иначе `SchemaMismatch` |
-| Один origin | Изоляция SharedWorker в браузере |
-| Активный `subscribe` на вкладке | Fan-out только на подписанные порты |
-| `mode: 'auto'` или `'shared'` | Dedicated-режим — только внутри вкладки |
+| Совместимая `schema` | Добавленные коллекции и индексы не мешают; изменённый `keyPath` или ключ индекса даёт `SchemaMismatch` |
+| Один origin | Браузер изолирует worker и хранилище по origin |
+| Активный `subscribe` на вкладке | Изменения получают только подписанные вкладки |
+| `crossTabFallback` не равен `'none'` | Без SharedWorker вкладки обмениваются изменениями через BroadcastChannel |
 
 ## Поддержка браузеров
 
-- **SharedWorker** — Chromium и Firefox. Нужен для синхронизации между вкладками.
-- **Safari / некоторые WebView** — без SharedWorker. При `mode: 'auto'` библиотека переключается на dedicated worker (**без синхронизации между вкладками**).
+- **SharedWorker** есть в Chromium, Firefox и Safari 16+ (macOS и iOS).
+- **В старых версиях Chrome для Android и некоторых WebView** его нет. При `mode: 'auto'` каждая вкладка получает свой dedicated worker, а изменения по умолчанию передаются через `BroadcastChannel` (`crossTabFallback: 'auto'`). Web Lock не даёт этим вкладкам синхронизироваться одновременно.
 
 ```typescript
 const db = await createDatabase({

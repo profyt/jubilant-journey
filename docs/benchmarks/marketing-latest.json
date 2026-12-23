@@ -5,13 +5,13 @@
     "note": "Single machine run; absolute ops/s vary by CPU / load. Compare ratios on the same run."
   },
   "methodology": {
-    "summary": "Same Chromium process family, same document shape {id,title,kind}, sequential awaited put/get, one equality index query. worker-sync-db uses createDatabase mode=shared (SharedWorker → IndexedDB). Dexie uses main-thread IndexedDB (no worker, no multi-tab fan-out).",
+    "summary": "Same Chromium process family, same document shape {id,title,kind}, sequential awaited put/get, one equality index query. worker-sync-db uses createDatabase mode=shared (SharedWorker → IndexedDB). Dexie uses main-thread IndexedDB (no worker); its cross-tab liveQuery path was not measured.",
     "comparable": [
       "Single-tab CRUD throughput and latency on IndexedDB-backed stores",
       "Same N, same field shapes, same Chromium"
     ],
     "notComparable": [
-      "Multi-tab live subscribe (Dexie baseline has no SharedWorker path here)",
+      "Cross-tab live updates (measured for worker-sync-db only; Dexie liveQuery not measured)",
       "Remote sync / queue (not measured in this marketing suite)",
       "Across machines or CI vs laptop without re-running both sides together"
     ]

@@ -2,26 +2,26 @@
 
 ## `SchemaMismatch`
 
-**Причина:** вкладка подключилась со `schema`, отличной от той, с которой первый клиент открыл `dbName`.
+**Причина:** в схеме для того же `dbName` изменился `keyPath` коллекции или ключ существующего индекса. Добавление и удаление коллекций и новые индексы совместимы и этой ошибки не вызывают.
 
 **Что сделать:**
 
-- Выкатывайте смену схемы атомарно (все пользователи перезагружают страницу).
-- Для ломающих изменений схемы используйте новый `dbName`.
+- По возможности только дополняйте схему: вкладки со старой и новой версией могут работать одновременно.
+- Если меняется `keyPath` или ключ индекса, возьмите новый `dbName`.
 - В разработке очищайте IndexedDB в DevTools.
 
 ## Изменения не появляются в другой вкладке
 
 **Чеклист:**
 
-1. Используется `mode: 'shared'` или `'auto'` (не `dedicated`).
+1. `db.getCrossTabTransport()` возвращает не `'none'` (так бывает в dedicated-режиме с `crossTabFallback: 'none'`).
 2. Вторая вкладка вызвала `db.subscribe('collection', listener)`.
 3. Один и тот же `dbName` и origin.
-4. SharedWorker ещё работает (DevTools → Application → Shared workers).
+4. В режиме `shared` SharedWorker ещё работает (DevTools → Application → Shared workers).
 
 ## `SharedWorker is not supported`
 
-Некоторые WebView и старые браузеры не поддерживают SharedWorker.
+SharedWorker есть в Chromium, Firefox и Safari начиная с версии 16. Его нет в старых версиях Chrome для Android и в некоторых WebView.
 
 ```typescript
 const db = await createDatabase({
@@ -32,7 +32,7 @@ const db = await createDatabase({
 });
 ```
 
-Dedicated-режим: **без синхронизации между вкладками**.
+В этом режиме у каждой вкладки свой worker. Изменения всё равно доходят до других вкладок через `BroadcastChannel` (по умолчанию `crossTabFallback: 'auto'`), а Web Lock не даёт вкладкам синхронизироваться одновременно.
 
 ## `Port closed` или worker не загрузился
 

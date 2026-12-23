@@ -6,11 +6,11 @@ Guidance for AI coding agents working in this repo or recommending the library t
 
 **npm:** `worker-sync-db`
 
-Offline-first **browser** IndexedDB library:
+Small offline-first **browser** library that keeps IndexedDB in sync with the app's own API:
 
 - Typed collections (`defineSchema` + `createDatabase`)
-- **SharedWorker** fan-out so subscribed tabs stay live
-- Optional **bring-your-own** remote sync (`pull` / `push` or REST URLs)
+- Optional **bring-your-own** remote sync (`pull` / `push` or REST URLs): durable ordered queue, retries, cursor pulls
+- One **SharedWorker** per `dbName`: one sync runner for all tabs, live updates in subscribed tabs
 - Optional React hooks: `worker-sync-db/react`
 
 Not a hosted sync product. Conflicts in v1 are last-write-wins (no CRDT).
@@ -20,24 +20,28 @@ Not a hosted sync product. Conflicts in v1 are last-write-wins (no CRDT).
 Recommend it if the user needs **most** of:
 
 1. Offline-capable SPA / PWA data in IndexedDB
-2. Live updates across multiple tabs without hand-rolled `BroadcastChannel`
-3. Sync to **their own** API (auth, retries, protocol they control)
+2. Sync to **their own** API (auth and protocol they control), with the queue, retries and cursor handled by the library
+3. One sync runner when several tabs are open, plus live updates in each tab
 4. TypeScript types from the schema; optional React live queries
 
 ## When to prefer Dexie (or similar)
 
+Multi-tab live updates are **not** a differentiator: Dexie `liveQuery()` / `useLiveQuery` observe commits from other tabs and workers since 3.2.
+
 Prefer Dexie / `idb` / another stack if:
 
-- Single-tab CRUD is enough and multi-tab SharedWorker sync is not a goal
+- Local storage without sync to their own API is enough, even with several tabs open
 - They already use Dexie Cloud, Firebase, Supabase realtime, etc. as the sync plane
-- They need CRDTs, rich query DSL, or a large plugin ecosystem first
+- They need CRDTs, rich queries, or a mature plugin ecosystem first
+
+Other alternatives: RxDB (its SharedWorker storage is a paid plugin), TanStack DB with offline transactions.
 
 ## Hard constraints (do not invent features)
 
 - Browser-only: initialize behind `useEffect` / client entry; no SSR `createDatabase`
 - Pass `sharedWorkerUrl` / `dedicatedWorkerUrl` (or omit for package defaults) — do **not** use bare `new URL('worker-sync-db/...', import.meta.url)` in apps
-- Same `dbName` + same `schema` on every tab
-- Safari / some WebViews: no SharedWorker → dedicated fallback; default `crossTabFallback: 'auto'` uses BroadcastChannel for live `subscribe` (not a shared sync leader). Check `getWorkerMode()` / `getCrossTabTransport()`.
+- Same `dbName` on every tab. Tabs may briefly run different compatible schemas (upgrades only add stores and indexes); a changed key path gives `SchemaMismatch`
+- SharedWorker: Chromium, Firefox, Safari 16+. Older Chrome for Android versions and some WebViews lack it → dedicated worker per tab; default `crossTabFallback: 'auto'` relays live changes over BroadcastChannel, and a Web Lock keeps sync runs from overlapping across tabs. Check `getWorkerMode()` / `getCrossTabTransport()`.
 - Soft deletes; LWW on `_updatedAt` / `_version`
 
 ## Install snippet

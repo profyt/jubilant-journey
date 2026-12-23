@@ -40,7 +40,7 @@ For schema `{ todos: { keyPath: 'id' } }`:
 
 On `connect` the engine compares stored collections and indexes with the schema. If any are missing, it raises the IndexedDB version by one and creates them. Upgrades never delete stores.
 
-All tabs connecting to the same `dbName` must use an identical schema JSON shape or `connect` returns `SchemaMismatch`.
+Tabs on the same `dbName` may temporarily run different compatible schemas, for example during a deploy. `connect` returns `SchemaMismatch` only when a `keyPath` or an index key path has changed.
 
 ## Leader election (remote sync)
 

@@ -2,26 +2,26 @@
 
 ## `SchemaMismatch`
 
-**Cause:** A tab connected with a different `schema` than the first client that opened `dbName`.
+**Cause:** The schema changed a collection `keyPath` or an existing index’s key path under the same `dbName`. Added or removed collections and new indexes are compatible and do not cause this error.
 
 **Fix:**
 
-- Deploy schema changes atomically (all users reload).
-- Use a new `dbName` for breaking schema changes.
+- Prefer additive changes; tabs on the old and new schema can run side by side.
+- Use a new `dbName` for changed key paths.
 - Clear IndexedDB in DevTools during development.
 
 ## Changes not appearing in another tab
 
 **Checklist:**
 
-1. Using `mode: 'shared'` or `'auto'` (not `dedicated`).
+1. `db.getCrossTabTransport()` is not `'none'` (set by `crossTabFallback: 'none'` in dedicated mode).
 2. Second tab called `db.subscribe('collection', listener)`.
 3. Same `dbName` and origin.
-4. SharedWorker still running (DevTools → Application → Shared workers).
+4. In shared mode, the SharedWorker is still running (DevTools → Application → Shared workers).
 
 ## `SharedWorker is not supported`
 
-Some WebViews and older browsers lack SharedWorker.
+Chromium, Firefox and Safari 16+ support SharedWorker. Older Chrome for Android versions and some WebViews lack it.
 
 ```typescript
 const db = await createDatabase({
@@ -32,7 +32,7 @@ const db = await createDatabase({
 });
 ```
 
-Dedicated mode: **no cross-tab sync**.
+In this mode each tab has its own worker. Live changes still reach other tabs over `BroadcastChannel` (default `crossTabFallback: 'auto'`), and a Web Lock serializes sync runs across tabs.
 
 ## `Port closed` or worker failed to load
 

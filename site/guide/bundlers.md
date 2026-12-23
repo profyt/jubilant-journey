@@ -81,11 +81,11 @@ const db = await createDatabase({
 });
 ```
 
-Dedicated mode has **no cross-tab sync**. Prefer `mode: 'auto'` when possible.
+Each tab runs its own worker. Live changes reach other tabs over `BroadcastChannel` by default (`crossTabFallback: 'auto'`), and a Web Lock serializes sync runs. Prefer `mode: 'auto'` so tabs share one worker where the browser allows it.
 
 ## Checklist
 
 - [ ] `sharedWorker` URL passed (or default export used)
 - [ ] `dedicatedWorker` URL passed when using `mode: 'auto'`
 - [ ] Library built before consuming a `file:` link
-- [ ] Same `dbName` and `schema` in all tabs
+- [ ] Same `dbName` in all tabs; schema changes under it are additive

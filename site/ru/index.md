@@ -4,7 +4,7 @@ title: Документация
 hero:
   name: worker-sync-db
   text: Offline-first IndexedDB для веб-приложений
-  tagline: Живые обновления во всех вкладках и синхронизация с вашим API — ядро на TypeScript, React-хуки по желанию.
+  tagline: Синхронизирует данные в браузере с вашим API — надёжная очередь, повторы, одна синхронизация на все вкладки.
   actions:
     - theme: brand
       text: Быстрый старт
@@ -18,10 +18,10 @@ hero:
 features:
   - title: Локальное хранилище
     details: Типизированные коллекции в IndexedDB — CRUD, индексы и soft delete. Офлайн работает из коробки.
-  - title: Синхронизация вкладок
-    details: Один SharedWorker на имя приложения рассылает изменения всем подписанным вкладкам. При необходимости — fallback на DedicatedWorker.
+  - title: Одна синхронизация на все вкладки
+    details: Один SharedWorker на приложение синхронизирует данные и рассылает изменения подписанным вкладкам. Если SharedWorker нет, вкладки используют свои worker и BroadcastChannel.
   - title: Свой бэкенд
-    details: Опциональные адаптеры push/pull или простые REST URL. Отдельный sync SaaS не нужен.
+    details: Адаптеры push/pull или простые REST URL, упорядоченная очередь, повторы и загрузка по курсору. Облачный сервис синхронизации не нужен.
   - title: React по желанию
     details: Опциональные хуки из worker-sync-db/react — useQuery, useSubscribe, useSyncStatus (peer React 18+).
 ---

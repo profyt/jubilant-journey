@@ -97,7 +97,7 @@ export function buildSnippet(results: MarketingResults): string {
 | Get throughput (${w.n} sequential) | **${fmtOps(w.getOpsPerSec)} ops/s** | **${fmtOps(d.getOpsPerSec)} ops/s** | Key lookup |
 | Put latency p50 / p95 | ${fmtMs(wl.putP50Ms)} / ${fmtMs(wl.putP95Ms)} ms | ${fmtMs(dl.putP50Ms)} / ${fmtMs(dl.putP95Ms)} ms | Single-op samples (n=${wl.n}) |
 | Get latency p50 / p95 | ${fmtMs(wl.getP50Ms)} / ${fmtMs(wl.getP95Ms)} ms | ${fmtMs(dl.getP50Ms)} / ${fmtMs(dl.getP95Ms)} ms | Single-op samples (n=${wl.n}) |
-| Cross-tab fan-out (${c.events} puts → 2nd tab) | **${fmtOps(c.eventsPerSec)} events/s** (${fmtMs(c.wallMs)} ms wall) | — | Dexie has no SharedWorker multi-tab path |
+| Cross-tab fan-out (${c.events} puts → 2nd tab) | **${fmtOps(c.eventsPerSec)} events/s** (${fmtMs(c.wallMs)} ms wall) | not measured | Dexie also updates across tabs (\`liveQuery\`); not benchmarked here |
 
 _Last run: ${results.generatedAt.slice(0, 10)} · ${results.environment.browser}_
 `;

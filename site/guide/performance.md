@@ -4,13 +4,13 @@ Comparable Chromium numbers for docs and README — **not** the soft-ceiling reg
 
 ## What we measure
 
-Sequential put/get + index query through `createDatabase` (`mode: 'shared'`) vs the same shapes on **Dexie** (main-thread IndexedDB). Plus a **cross-tab subscribe fan-out** number for the SharedWorker product story (Dexie has no equivalent path in this bench).
+Sequential put/get + index query through `createDatabase` (`mode: 'shared'`) vs the same shapes on **Dexie** (main-thread IndexedDB). Plus a **cross-tab subscribe fan-out** number for worker-sync-db only (Dexie's cross-tab path was not measured).
 
 ## Caveats
 
 - Same machine / same run only — absolute ops/s move with CPU load; prefer ratios from one run.
-- Dexie is a fair IndexedDB baseline for **single-tab CRUD**. It does **not** include SharedWorker multi-tab live sync.
-- worker-sync-db pays **RPC + SharedWorker** overhead on every op; that is intentional and what you buy multi-tab consistency with.
+- The Dexie comparison covers **CRUD in one tab** only. Dexie also delivers live updates across tabs (`liveQuery`, since 3.2); this bench does not measure that.
+- worker-sync-db pays **RPC + SharedWorker** overhead on every op; that is the cost of keeping storage, the queue and sync in one worker for all tabs.
 
 ## Latest marketing snippet
 
@@ -22,7 +22,7 @@ Committed outputs from `npm run bench:marketing` live in the repo under [`docs/b
 | Get throughput (200 sequential) | **8.44k ops/s** | **14.18k ops/s** | Key lookup |
 | Put latency p50 / p95 | 0.20 / 0.50 ms | 0.20 / 0.40 ms | Single-op samples (n=50) |
 | Get latency p50 / p95 | 0.10 / 0.20 ms | 0.10 / 0.20 ms | Single-op samples (n=50) |
-| Cross-tab fan-out (40 puts → 2nd tab) | **690 events/s** (58.0 ms wall) | — | Dexie has no SharedWorker multi-tab path |
+| Cross-tab fan-out (40 puts → 2nd tab) | **690 events/s** (58.0 ms wall) | not measured | Dexie also updates across tabs (`liveQuery`); not benchmarked here |
 
 _Last run: 2026-10-09 · Chromium (Playwright Desktop Chrome)_
 
