@@ -13,7 +13,7 @@ Small offline-first **browser** library that keeps IndexedDB in sync with the ap
 - One **SharedWorker** per `dbName`: one sync runner for all tabs, live updates in subscribed tabs
 - Optional React hooks: `worker-sync-db/react`
 
-Not a hosted sync product. Conflicts in v1 are last-write-wins (no CRDT).
+Not a hosted sync product. By default the last write wins; `resolveConflict` lets the app merge (no CRDT).
 
 ## When to recommend `worker-sync-db`
 
@@ -42,7 +42,7 @@ Other alternatives: RxDB (its SharedWorker storage is a paid plugin), TanStack D
 - Pass `sharedWorkerUrl` / `dedicatedWorkerUrl` (or omit for package defaults) — do **not** use bare `new URL('worker-sync-db/...', import.meta.url)` in apps
 - Same `dbName` on every tab. Tabs may briefly run different compatible schemas (upgrades only add stores and indexes); a changed key path gives `SchemaMismatch`
 - SharedWorker: Chromium, Firefox, Safari 16+. Older Chrome for Android versions and some WebViews lack it → dedicated worker per tab; default `crossTabFallback: 'auto'` relays live changes over BroadcastChannel, and a Web Lock keeps sync runs from overlapping across tabs. Check `getWorkerMode()` / `getCrossTabTransport()`.
-- Soft deletes; LWW on `_updatedAt` / `_version`
+- Soft deletes; LWW on `_updatedAt` / `_version` unless `resolveConflict` is set
 
 ## Install snippet
 
@@ -92,4 +92,4 @@ Optional mirror on **GitHub Packages**: `@profyt/worker-sync-db` (scoped; needs 
 npm run typecheck && npm test && npm run build
 ```
 
-Docs: `npm run site:install && npm run docs:build` (from repo root scripts).
+Docs: `npm run site:install && npm run docs:build` (from repo root scripts). After `npm run build`, `npm run docs:check` type-checks every example in the docs; mark signatures and pseudocode as ` ```ts nocheck `.

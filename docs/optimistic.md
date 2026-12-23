@@ -1,6 +1,6 @@
 # Optimistic UI helpers
 
-Thin helpers for **local-first UI** patterns. Conflicts and remote merge remain **last-write-wins** — there is no CRDT.
+Every `put` is already local and instant. These helpers are for apps that send the write to their server themselves, without `remote`.
 
 ## Temp ids
 

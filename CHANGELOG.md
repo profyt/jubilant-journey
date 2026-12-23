@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-23
+
+### Added
+
+- Recipes page in the docs, in English and Russian
+- `npm run docs:check` type-checks every example in the docs; it runs in CI
+
+### Changed
+
+- The live demo shows two devices, a server between them and a network switch on each
+
+### Fixed
+
+- With `resolveConflict`, an offline edit made later than the other device's edit replaced it on a last-write-wins server without asking the resolver. The client now pulls before it pushes.
+- `PendingOp.base` of several edits sent as one is the version the server knows, not one that never left the device
+- React hooks infer document types from `db` in the published package; both entry points now share one `DatabaseClient` declaration
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

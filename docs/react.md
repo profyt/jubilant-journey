@@ -23,18 +23,30 @@ import {
 Holds a `DatabaseClient` so hooks can omit the `db` argument.
 
 ```tsx
-const [db, setDb] = useState<DatabaseClient<typeof schema> | null>(null);
+import { useEffect, useState, type ReactNode } from 'react';
+import { createDatabase, type DatabaseClient } from 'worker-sync-db';
+import { DatabaseProvider } from 'worker-sync-db/react';
+import { schema } from './schema';
 
-useEffect(() => {
-  let client: Awaited<ReturnType<typeof createDatabase>> | undefined;
-  void createDatabase({ schema, dbName: 'app' }).then((opened) => {
-    client = opened;
-    setDb(opened);
-  });
-  return () => client?.close();
-}, []);
+export function AppDatabase({ children }: { children: ReactNode }) {
+  const [db, setDb] = useState<DatabaseClient<typeof schema> | null>(null);
 
-return <DatabaseProvider db={db}>{children}</DatabaseProvider>;
+  useEffect(() => {
+    let closed = false;
+    let client: DatabaseClient<typeof schema> | undefined;
+    void createDatabase({ schema, dbName: 'app' }).then((opened) => {
+      if (closed) return opened.close();
+      client = opened;
+      setDb(opened);
+    });
+    return () => {
+      closed = true;
+      client?.close();
+    };
+  }, []);
+
+  return <DatabaseProvider db={db}>{children}</DatabaseProvider>;
+}
 ```
 
 ## `useQuery` / `useLiveQuery`
@@ -43,12 +55,14 @@ Live list: runs `db.query` and refreshes on collection `subscribe` events.
 `useLiveQuery` is the same function (Dexie-style alias).
 
 ```tsx
-// explicit db
+const db = useDatabase<typeof schema>(); // or your own `db`
 const { data, loading, error, refetch } = useQuery(db, 'todos', {
   index: 'byStatus',
   range: { lower: 'open', upper: 'open' },
 });
+```
 
+```tsx
 // via provider — client-side filter/sort after IDB
 const { data } = useLiveQuery('todos', {
   filter: (d) => d.status === 'open',
@@ -56,6 +70,8 @@ const { data } = useLiveQuery('todos', {
   limit: 20,
 });
 ```
+
+Pass a `db` typed with your schema to get typed fields. Without `db` the hook takes the database from the provider, and fields are `unknown`.
 
 Options extend `QueryOptions` with `enabled?: boolean`.
 

@@ -9,6 +9,8 @@
 
 **[Documentation](https://profyt.github.io/jubilant-journey/docs/)** · **[Live demo](https://profyt.github.io/jubilant-journey/)** · **[REST starter](https://profyt.github.io/jubilant-journey/starter/)** · [Repo guides](#documentation) · [When vs Dexie](https://profyt.github.io/jubilant-journey/docs/guide/when-to-use)
 
+[![A phone edits a task offline while a laptop ticks it off; after the network returns both devices have both edits](site/public/demo-en.webp)](https://profyt.github.io/jubilant-journey/)
+
 ## Who it's for
 
 - Teams shipping a **web app** (React or vanilla) that must work **offline** and catch up when online
@@ -35,7 +37,7 @@ npm install worker-sync-db
 
 Also worth a look: **RxDB** (its SharedWorker storage is a paid plugin) and **TanStack DB** with offline transactions.
 
-**Anti-patterns:** do not use in Node/SSR; do not invent CRDT merges (v1 is LWW); use one `dbName` across tabs and only additive schema changes under it; do not load workers via bare `new URL('worker-sync-db/…', import.meta.url)`.
+**Anti-patterns:** do not use in Node/SSR; do not invent CRDT merges (last write wins, or your own `resolveConflict`); use one `dbName` across tabs and only additive schema changes under it; do not load workers via bare `new URL('worker-sync-db/…', import.meta.url)`.
 
 Hosted: [llms.txt](https://profyt.github.io/jubilant-journey/llms.txt) · [llms-full.txt](https://profyt.github.io/jubilant-journey/llms-full.txt)
 
@@ -124,6 +126,8 @@ Offline-first: **writes always land locally first**; if you pass `remote`, chang
 
 No backend yet? Start from the [reference server](examples/sync-server) (Hono + Postgres). Have one? Check it with `npx worker-sync-db-conformance --help`.
 
+Tokens, merging, live changes, schema upgrades: [recipes](https://profyt.github.io/jubilant-journey/docs/guide/recipes).
+
 Backend shape and conflict behavior: [docs/sync.md](docs/sync.md). By default the last write wins; pass `resolveConflict` to merge yourself (no CRDT).
 
 ## Try the demo locally
@@ -134,7 +138,7 @@ npm run build
 npm run example:dev
 ```
 
-Open http://localhost:5173 in two tabs to see cross-tab updates. Source: [examples/vite-react-todos](examples/vite-react-todos).
+Open http://localhost:5173, turn off the network on one of the two devices and edit on both. Source: [examples/vite-react-todos](examples/vite-react-todos).
 
 **REST + auth headers starter** (smaller copy-paste app):
 

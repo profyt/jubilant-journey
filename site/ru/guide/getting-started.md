@@ -17,15 +17,16 @@ Peer: **TypeScript 5+** (для типов). **React 18+** нужен тольк
 Схема связывает имена коллекций с object store в IndexedDB:
 
 ```typescript
-import { defineSchema } from 'worker-sync-db';
+// schema.ts
+import { defineCollection, defineSchema } from 'worker-sync-db';
+
+type Todo = { id: string; title: string; status: 'open' | 'done' };
 
 export const schema = defineSchema({
-  todos: {
+  todos: defineCollection<Todo>({
     keyPath: 'id',
-    indexes: {
-      byStatus: 'status',
-    },
-  },
+    indexes: { byStatus: 'status' },
+  }),
   notes: {
     keyPath: 'id',
   },
@@ -34,6 +35,7 @@ export const schema = defineSchema({
 
 - `keyPath` — поле первичного ключа документа (обычно `'id'`).
 - `indexes` — необязательные именованные индексы для `query({ index: 'byStatus', range: ... })`.
+- `defineCollection<Todo>` — необязательный тип документа: тогда `get`, `put`, `query` и React-хуки знают его поля. Без него поля имеют тип `unknown`.
 
 `defineSchema` фиксирует литеральные имена коллекций, чтобы вызовы вроде `db.put('todos', ...)` оставались типизированными.
 

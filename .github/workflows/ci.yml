@@ -19,6 +19,7 @@ jobs:
       - run: npm test
       - run: npm run test:perf
       - run: npm run build
+      - run: npm run docs:check
 
   sync-server:
     runs-on: ubuntu-latest

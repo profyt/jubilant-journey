@@ -26,11 +26,23 @@ features:
     details: Опциональные хуки из worker-sync-db/react — useQuery, useSubscribe, useSyncStatus (peer React 18+).
 ---
 
+<script setup>
+import { withBase } from 'vitepress';
+</script>
+
+<a class="demo-shot" href="https://profyt.github.io/jubilant-journey/">
+  <picture>
+    <source :srcset="withBase('/demo-ru.png')" media="(prefers-reduced-motion: reduce)">
+    <img src="/demo-ru.webp" width="1100" height="455" alt="Демо: на телефоне без сети меняют задачу, на ноутбуке её отмечают выполненной; когда сеть возвращается, обе правки есть на обоих устройствах">
+  </picture>
+</a>
+
 ## Быстрые ссылки
 
 <div class="site-cta-row">
   <a class="primary" href="./guide/getting-started">Быстрый старт</a>
   <a href="./guide/api">Обзор API</a>
+  <a href="./guide/recipes">Рецепты</a>
   <a href="./guide/react">React-хуки</a>
   <a href="./guide/sync">Свой бэкенд (BYO sync)</a>
   <a href="https://profyt.github.io/jubilant-journey/">Открыть демо</a>

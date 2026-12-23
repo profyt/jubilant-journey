@@ -5,9 +5,11 @@ Copy-paste patterns using `worker-sync-db/react`. Peer: React 18+.
 ## Provider setup
 
 ```tsx
+// AppDatabase.tsx
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   createDatabase,
+  defineCollection,
   defineSchema,
   sharedWorkerUrl,
   dedicatedWorkerUrl,
@@ -15,11 +17,13 @@ import {
 } from 'worker-sync-db';
 import { DatabaseProvider } from 'worker-sync-db/react';
 
-const schema = defineSchema({
-  todos: {
+type Todo = { id: string; title: string; status: 'open' | 'done' };
+
+export const schema = defineSchema({
+  todos: defineCollection<Todo>({
     keyPath: 'id',
     indexes: { byStatus: 'status' },
-  },
+  }),
 });
 
 export function AppDatabase({ children }: { children: ReactNode }) {
@@ -66,11 +70,12 @@ export function AppDatabase({ children }: { children: ReactNode }) {
 ```tsx
 import { useState } from 'react';
 import { useQuery, useDatabase } from 'worker-sync-db/react';
+import type { schema } from './AppDatabase';
 
 export function TodoList() {
-  const db = useDatabase();
+  const db = useDatabase<typeof schema>(); // the type makes `todo.title` a string
   const [title, setTitle] = useState('');
-  const { data: todos = [], loading, error } = useQuery('todos');
+  const { data: todos = [], loading, error } = useQuery(db, 'todos');
 
   if (!db) return null;
   if (loading) return <p>Loading…</p>;
@@ -129,11 +134,13 @@ export function TodoList() {
 ## Filtered query + sync status
 
 ```tsx
-import { useQuery, useSyncStatus } from 'worker-sync-db/react';
+import { useDatabase, useQuery, useSyncStatus } from 'worker-sync-db/react';
+import type { schema } from './AppDatabase';
 
 export function OpenTodos() {
+  const db = useDatabase<typeof schema>();
   const sync = useSyncStatus();
-  const { data: open = [] } = useQuery('todos', {
+  const { data: open = [] } = useQuery(db, 'todos', {
     index: 'byStatus',
     range: { lower: 'open', upper: 'open' },
   });
@@ -171,7 +178,7 @@ export function TodoToaster() {
 
 ## Full demo app
 
-The published Pages demo is a complete todos UI with mock remote sync:
+Two devices with their own databases, one simulated server, offline edits and merging:
 
 - [Open live demo](https://profyt.github.io/jubilant-journey/)
 - Source: [`examples/vite-react-todos`](https://github.com/profyt/jubilant-journey/tree/main/examples/vite-react-todos)

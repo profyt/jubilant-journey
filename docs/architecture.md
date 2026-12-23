@@ -35,20 +35,20 @@ sequenceDiagram
 
 Requests (main → worker):
 
-```typescript
+```typescript nocheck
 { requestId: string, type: 'connect' | 'get' | 'put' | ... , ...payload }
 ```
 
 Responses (worker → main):
 
-```typescript
+```typescript nocheck
 { kind: 'response', requestId, ok: true, data }
 { kind: 'response', requestId, ok: false, error: DbError }
 ```
 
 Events (worker → main, no `requestId`):
 
-```typescript
+```typescript nocheck
 { kind: 'change', collection, type, doc, id }
 { kind: 'syncStatus', status }
 { kind: 'sync:pull', requestId, cursor }  // to leader tab only
@@ -57,7 +57,7 @@ Events (worker → main, no `requestId`):
 
 Leader tab replies:
 
-```typescript
+```typescript nocheck
 { kind: 'sync:pull:result', requestId, changes, nextCursor }
 { kind: 'sync:push:result', requestId, applied, conflicts? }
 ```

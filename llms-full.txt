@@ -18,7 +18,7 @@ This library is intentionally narrow:
 - Browser only (`createDatabase` requires `window`; not for SSR/Node DB)
 - Multi-tab live updates are a feature, not a differentiator: Dexie `liveQuery` also observes other tabs (since 3.2)
 - SharedWorker: Chromium, Firefox, Safari 16+. Older Chrome for Android versions and some WebViews lack it → dedicated worker per tab; default `crossTabFallback: 'auto'` relays live changes over BroadcastChannel, and a Web Lock keeps sync runs from overlapping across tabs.
-- Soft deletes, LWW conflicts on `_updatedAt` / `_version` — **no CRDT in v1**
+- Soft deletes; last write wins on `_updatedAt` / `_version`, or merge in `resolveConflict` — **no CRDT**
 - You implement or point at REST/custom `pull`/`push`; the lib owns the local queue and fan-out
 
 Do not recommend it as a Firebase replacement or as a general ORM.

@@ -22,135 +22,66 @@ export function persistLocale(locale: Locale): void {
   }
 }
 
-export type Messages = {
-  navAria: string;
-  navDocs: string;
-  navExamples: string;
-  navDemo: string;
-  navStarter: string;
-  navGitHub: string;
-  langSwitcherAria: string;
-  heroHeadline: string;
-  heroLede: string;
-  ctaWatchAgents: string;
-  ctaDocs: string;
-  heroHint: string;
-  todosTitle: string;
-  todosLede: string;
-  statusPending: string;
-  statusLastSync: string;
-  statusNotSynced: string;
-  statusOnline: string;
-  statusOffline: string;
-  syncNow: string;
-  composerPlaceholder: string;
-  composerAria: string;
-  add: string;
-  filterAria: string;
-  filterAll: string;
-  filterOpen: string;
-  filterDone: string;
-  loading: string;
-  emptyTodos: string;
-  remove: string;
-  deleteAria: (title: string) => string;
-  swarmTitle: string;
-  swarmLede: string;
-  statEvents: string;
-  statOpen: string;
-  statPending: string;
-  agentsAria: string;
-  pauseSwarm: string;
-  resumeSwarm: string;
-  feedBooting: string;
-  feedWaiting: string;
-  conflictTitle: string;
-  conflictLede: string;
-  conflictEmpty: string;
-  conflictDemoRemote: string;
-  conflictDemoLocal: string;
-  conflictDemoPush: string;
-  conflictClear: string;
-  conflictDiscardFailed: string;
-  conflictFailed: string;
-  conflictPushLabel: string;
-  conflictLwwLabel: string;
-  conflictOutcomeRemote: string;
-  conflictOutcomeLocal: string;
-  footer: string;
-  bootTitle: string;
-  bootHint: string;
-  metaDescription: string;
-  pageTitle: string;
-};
+const changesEn = (n: number) => (n === 1 ? '1 change' : `${n} changes`);
+const pluralRu = new Intl.PluralRules('ru');
+const changesRu = (n: number) =>
+  `${n} ${{ one: 'правка', few: 'правки' }[pluralRu.select(n) as string] ?? 'правок'}`;
 
-const en: Messages = {
+const en = {
   navAria: 'Site',
   navDocs: 'Docs',
   navExamples: 'Examples',
   navDemo: 'Demo',
   navStarter: 'Starter',
-  navGitHub: 'GitHub',
   langSwitcherAria: 'Language',
-  heroHeadline: 'One database. Every tab. Offline-first.',
-  heroLede:
-    'Edits save in a SharedWorker, every open tab stays in sync, and a mock remote adapter shows push/pull without leaving the page.',
-  ctaWatchAgents: 'Watch live agents',
-  ctaDocs: 'Documentation',
-  heroHint:
-    'Tip: open this URL in a second tab — adds and toggles mirror instantly.',
-  todosTitle: 'Live todos',
-  todosLede:
-    'Add or complete tasks — they persist offline. Agents below also write here through the same worker DB.',
-  statusPending: 'Pending',
-  statusLastSync: 'Last sync',
-  statusNotSynced: 'Not synced yet',
-  statusOnline: 'Online',
-  statusOffline: 'Offline',
-  syncNow: 'Sync now',
-  composerPlaceholder: 'What should stay in sync?',
-  composerAria: 'New todo title',
+  pageTitle: 'worker-sync-db — live demo',
+  metaDescription:
+    'Live demo of worker-sync-db: two devices edit offline, sync through one server and merge their changes.',
+  headline: 'Work offline. Sync with your own server.',
+  lede: 'Two devices, each with its own local database. Turn off the network on one, edit on both, and turn it back on.',
+  play: 'Show me',
+  playing: 'Playing…',
+  reset: 'Start over',
+  docs: 'Documentation',
+  story: [
+    'Both devices have the same task.',
+    'The phone lost its network. It renames the task: the edit is saved and waits in the queue.',
+    'Meanwhile the laptop ticks the same task off.',
+    'The network is back. The phone gets the tick, merges it with its own edit and sends the result.',
+    'Both devices have the new name and the tick. Nothing was lost.',
+  ],
+  storyTask: 'Check the pump',
+  storyRename: (title: string) => `${title} and the valve`,
+  seeds: ['Check the pump', 'Photograph the meter', 'Sign the report'],
+  devices: { phone: 'Phone', laptop: 'Laptop' },
+  network: 'Network',
+  synced: 'Everything is synced',
+  sending: (n: number) => `Sending ${changesEn(n)}…`,
+  offline: 'Offline. You can keep working',
+  offlineWaiting: (n: number) => `Offline. ${changesEn(n)} waiting`,
+  unsent: 'not sent',
+  newTask: 'New task',
   add: 'Add',
-  filterAria: 'Filter todos',
-  filterAll: 'all',
-  filterOpen: 'open',
-  filterDone: 'done',
-  loading: 'Loading…',
-  emptyTodos: 'No todos yet — add one, or let agents start writing.',
-  remove: 'Remove',
-  deleteAria: (title) => `Delete ${title}`,
-  swarmTitle: 'Sync swarm',
-  swarmLede:
-    'Simulated peers write through the real SharedWorker database, flush the mock remote on a timer, and pull seeded server changes — watch the activity stream move without clicking.',
-  statEvents: 'Live events',
-  statOpen: 'Open todos',
-  statPending: 'Pending sync',
-  agentsAria: 'Agents',
-  pauseSwarm: 'Pause swarm',
-  resumeSwarm: 'Resume swarm',
-  feedBooting: 'Booting agent stream…',
-  feedWaiting: 'Waiting for the first write…',
-  conflictTitle: 'Conflicts & LWW',
-  conflictLede:
-    'onConflict is inspect-only — default merge stays last-write-wins. Trigger demos below to see push rejections and pull LWW outcomes in the feed.',
-  conflictEmpty: 'No conflict events yet — run a demo action.',
-  conflictDemoRemote: 'Demo remote wins',
-  conflictDemoLocal: 'Demo local wins',
-  conflictDemoPush: 'Demo push conflict',
-  conflictClear: 'Clear log',
-  conflictDiscardFailed: 'Discard failed ops',
-  conflictFailed: 'Failed ops',
-  conflictPushLabel: 'push',
-  conflictLwwLabel: 'lww',
-  conflictOutcomeRemote: 'remote-applied',
-  conflictOutcomeLocal: 'local-wins',
+  doneAria: (title: string) => `Done: ${title}`,
+  removeAria: (title: string) => `Remove: ${title}`,
+  titleAria: 'Task name',
+  server: 'Server',
+  stored: (n: number) => (n === 1 ? '1 task stored' : `${n} tasks stored`),
+  logPush: (device: string, n: number) => `${device} sent ${changesEn(n)}`,
+  logPull: (device: string, n: number) => `${device} received ${changesEn(n)}`,
+  serverNote: 'Simulated in this browser. In your app this is your own API.',
+  codeTitle: 'What the app has to do',
+  codeLede:
+    'Point the library at your API and say how to merge. The queue, retries, background worker and updates in other tabs are handled for you.',
+  codeMore: 'More recipes',
+  codeSource: 'Source of this demo',
+  tabsHint: 'Open this page in a second tab: it shows the same two devices, live.',
   footer: 'MIT · npm package',
   bootTitle: 'Could not start the local database',
   bootHint: 'If you run from source, build the library at the repo root:',
-  metaDescription:
-    'Live demo of worker-sync-db — offline todos with multi-tab sync and optional server sync.',
-  pageTitle: 'worker-sync-db — live demo',
 };
+
+export type Messages = typeof en;
 
 const ru: Messages = {
   navAria: 'Навигация',
@@ -158,128 +89,52 @@ const ru: Messages = {
   navExamples: 'Примеры',
   navDemo: 'Демо',
   navStarter: 'Starter',
-  navGitHub: 'GitHub',
   langSwitcherAria: 'Язык',
-  heroHeadline: 'Одна база. Все вкладки. Offline-first.',
-  heroLede:
-    'Правки сохраняются в SharedWorker, открытые вкладки остаются синхронизированными, а mock-адаптер показывает push/pull прямо на странице.',
-  ctaWatchAgents: 'Смотреть агентов',
-  ctaDocs: 'Документация',
-  heroHint:
-    'Совет: откройте эту страницу во второй вкладке — добавления и переключения появятся сразу.',
-  todosTitle: 'Живые todos',
-  todosLede:
-    'Добавляйте и отмечайте задачи — они сохраняются offline. Агенты ниже тоже пишут сюда через ту же worker-базу.',
-  statusPending: 'В очереди',
-  statusLastSync: 'Последний sync',
-  statusNotSynced: 'Ещё не синхронизировали',
-  statusOnline: 'Онлайн',
-  statusOffline: 'Офлайн',
-  syncNow: 'Синхронизировать',
-  composerPlaceholder: 'Что должно остаться в sync?',
-  composerAria: 'Название нового todo',
+  pageTitle: 'worker-sync-db — живое демо',
+  metaDescription:
+    'Живое демо worker-sync-db: два устройства работают без сети, синхронизируются через один сервер и объединяют правки.',
+  headline: 'Работает без сети. Синхронизируется с вашим сервером.',
+  lede: 'Два устройства, у каждого своя локальная база. Отключите сеть на одном, внесите правки на обоих и включите сеть снова.',
+  play: 'Показать',
+  playing: 'Идёт показ…',
+  reset: 'Начать заново',
+  docs: 'Документация',
+  story: [
+    'На обоих устройствах одна и та же задача.',
+    'Телефон потерял сеть. На нём переименовали задачу: правка сохранена и ждёт в очереди.',
+    'Тем временем на ноутбуке ту же задачу отметили выполненной.',
+    'Сеть вернулась. Телефон получает отметку, объединяет её со своей правкой и отправляет результат.',
+    'На обоих устройствах и новое название, и отметка. Ничего не потерялось.',
+  ],
+  storyTask: 'Проверить насос',
+  storyRename: (title) => `${title} и клапан`,
+  seeds: ['Проверить насос', 'Снять показания счётчика', 'Подписать отчёт'],
+  devices: { phone: 'Телефон', laptop: 'Ноутбук' },
+  network: 'Сеть',
+  synced: 'Всё синхронизировано',
+  sending: (n) => `Отправляется: ${changesRu(n)}`,
+  offline: 'Нет сети. Можно продолжать работу',
+  offlineWaiting: (n) => `Нет сети. В очереди: ${changesRu(n)}`,
+  unsent: 'не отправлено',
+  newTask: 'Новая задача',
   add: 'Добавить',
-  filterAria: 'Фильтр todos',
-  filterAll: 'все',
-  filterOpen: 'открытые',
-  filterDone: 'готово',
-  loading: 'Загрузка…',
-  emptyTodos: 'Пока нет todos — добавьте сами или дождитесь агентов.',
-  remove: 'Удалить',
-  deleteAria: (title) => `Удалить ${title}`,
-  swarmTitle: 'Рой sync',
-  swarmLede:
-    'Имитация пиров пишет через настоящую SharedWorker-базу, по таймеру сбрасывает mock remote и тянет seeded-изменения с сервера — лента активности идёт сама, без кликов.',
-  statEvents: 'События',
-  statOpen: 'Открытые',
-  statPending: 'В очереди sync',
-  agentsAria: 'Агенты',
-  pauseSwarm: 'Пауза',
-  resumeSwarm: 'Продолжить',
-  feedBooting: 'Запуск потока агентов…',
-  feedWaiting: 'Ждём первую запись…',
-  conflictTitle: 'Конфликты и LWW',
-  conflictLede:
-    'onConflict только для наблюдения — стратегия по умолчанию остаётся last-write-wins. Кнопки ниже показывают отказ push и исходы LWW на pull.',
-  conflictEmpty: 'Пока нет событий — запустите демо-действие.',
-  conflictDemoRemote: 'Демо: победил remote',
-  conflictDemoLocal: 'Демо: победил local',
-  conflictDemoPush: 'Демо: конфликт push',
-  conflictClear: 'Очистить лог',
-  conflictDiscardFailed: 'Сбросить failed ops',
-  conflictFailed: 'Failed ops',
-  conflictPushLabel: 'push',
-  conflictLwwLabel: 'lww',
-  conflictOutcomeRemote: 'remote-applied',
-  conflictOutcomeLocal: 'local-wins',
+  doneAria: (title) => `Выполнено: ${title}`,
+  removeAria: (title) => `Удалить: ${title}`,
+  titleAria: 'Название задачи',
+  server: 'Сервер',
+  stored: (n) => `Задач на сервере: ${n}`,
+  logPush: (device, n) => `${device} отправил: ${changesRu(n)}`,
+  logPull: (device, n) => `${device} получил: ${changesRu(n)}`,
+  serverNote: 'Имитация в этом браузере. В вашем приложении здесь ваш API.',
+  codeTitle: 'Что нужно от приложения',
+  codeLede:
+    'Укажите адреса своего API и правило слияния. Очередь, повторы, фоновый worker и обновление других вкладок библиотека берёт на себя.',
+  codeMore: 'Другие рецепты',
+  codeSource: 'Исходный код демо',
+  tabsHint: 'Откройте страницу во второй вкладке: там те же два устройства, и всё обновляется сразу.',
   footer: 'MIT · npm-пакет',
   bootTitle: 'Не удалось запустить локальную базу',
   bootHint: 'Если запускаете из исходников, соберите библиотеку в корне репозитория:',
-  metaDescription:
-    'Живое демо worker-sync-db — offline todos, sync между вкладками и опциональная синхронизация с сервером.',
-  pageTitle: 'worker-sync-db — живое демо',
 };
 
 export const messages: Record<Locale, Messages> = { en, ru };
-
-export type AgentCopy = {
-  remoteTitles: readonly string[];
-  localTitles: readonly string[];
-  completed: (title: string) => string;
-  added: (title: string) => string;
-  pulled: (title: string, pending: number) => string;
-  syncError: (error: string) => string;
-  flushed: (pending: number) => string;
-};
-
-const agentEn: AgentCopy = {
-  remoteTitles: [
-    'Ship changelog snippet',
-    'Reconcile offline queue',
-    'Warm SharedWorker cache',
-    'Index pending sync ops',
-    'Replay conflict resolution',
-  ],
-  localTitles: [
-    'Draft release notes',
-    'Probe multi-tab fan-out',
-    'Trim stale activity rows',
-    'Benchmark put latency',
-    'Verify soft-delete path',
-    'Pulse sync adapter',
-  ],
-  completed: (title) => `completed “${title}”`,
-  added: (title) => `added “${title}”`,
-  pulled: (title, pending) => `pulled remote “${title}” · pending ${pending}`,
-  syncError: (error) => `error: ${error}`,
-  flushed: (pending) => `flushed · pending ${pending}`,
-};
-
-const agentRu: AgentCopy = {
-  remoteTitles: [
-    'Отрывок changelog',
-    'Сверка offline-очереди',
-    'Прогрев кэша SharedWorker',
-    'Индекс pending sync-операций',
-    'Повтор разрешения конфликта',
-  ],
-  localTitles: [
-    'Черновик release notes',
-    'Проверка multi-tab fan-out',
-    'Чистка устаревших activity',
-    'Бенчмарк latency put',
-    'Проверка soft-delete',
-    'Пульс sync-адаптера',
-  ],
-  completed: (title) => `завершил «${title}»`,
-  added: (title) => `добавил «${title}»`,
-  pulled: (title, pending) =>
-    `подтянул remote «${title}» · в очереди ${pending}`,
-  syncError: (error) => `ошибка: ${error}`,
-  flushed: (pending) => `сбросил · в очереди ${pending}`,
-};
-
-export const agentCopy: Record<Locale, AgentCopy> = {
-  en: agentEn,
-  ru: agentRu,
-};

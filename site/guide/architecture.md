@@ -18,11 +18,7 @@ Dedicated worker reuses the same router/engine via an internal `MessageChannel` 
 
 ## Multi-tab fan-out
 
-```
-Tab A ──put──► SharedWorker ──IDB write──► response to Tab A
-                    │
-                    └── change event ──► Tab B (if subscribed)
-```
+<SyncFlow />
 
 `ClientRegistry` stores per-port subscriptions. `broadcastChange` posts `{ kind: 'change', collection, type, doc, id }` only to clients subscribed to that collection.
 

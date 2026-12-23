@@ -351,6 +351,14 @@ export class RemoteSync {
           ? this.fetchTransport(config)
           : this.delegateTransport();
       await this.exclusively(async () => {
+        // A last-write-wins server accepts a later edit as is, so the conflict
+        // has to be found and merged here before the push replaces its version.
+        if (
+          this.resolvesConflicts &&
+          (await this.db.getPendingOps()).length > 0
+        ) {
+          await this.pullChanges(transport);
+        }
         await this.pushPending(transport);
         await this.pullChanges(transport);
       });
@@ -417,7 +425,11 @@ export class RemoteSync {
           group.map((op) => op.opId),
         ]),
       );
-      const result = await transport.push(batch.map((group) => group.at(-1)!));
+      const result = await transport.push(
+        // The latest edit, but based on the version the server knows: the
+        // versions in between never left this device.
+        batch.map((group) => ({ ...group.at(-1)!, base: group[0]!.base })),
+      );
 
       const conflicts = result.conflicts ?? [];
       await this.db.markPendingOpsFailed(

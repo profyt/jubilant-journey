@@ -140,7 +140,7 @@ Use a GitHub PAT (or `GITHUB_TOKEN` in Actions) with `read:packages`. Then:
 npm install @profyt/worker-sync-db
 ```
 
-```ts
+```ts nocheck
 import { createDatabase, defineSchema } from '@profyt/worker-sync-db';
 ```
 

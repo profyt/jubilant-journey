@@ -245,6 +245,21 @@ describe('resolveConflict', () => {
     expect((await db.getSyncStatus()).pending).toBe(0);
   });
 
+  it('merges before pushing, so that a later edit does not hide the other one', async () => {
+    const { remote, pushes, outbox } = fakeRemote();
+    const db = await startWorker().openTab({
+      remote,
+      resolveConflict: ({ local, remote: theirs }) => ({ ...local, done: theirs.done }),
+    });
+    outbox.push(remoteDoc('a', 1, { title: 'base', done: false }, 1000));
+    await db.syncNow();
+    await db.pauseSync();
+    await db.put('todos', { id: 'a', title: 'mine', done: false });
+    outbox.push(remoteDoc('a', 2, { title: 'base', done: true }, 2000));
+    await db.syncNow();
+    expect(pushes.flat().map((op) => op.doc)).toMatchObject([{ title: 'mine', done: true }]);
+  });
+
   it("'remote' takes the server version, though it is older, and drops the edit", async () => {
     const { db, sync } = await diverge(() => 'remote');
     expect(await sync()).toMatchObject({ pending: 0 });
@@ -440,4 +455,18 @@ describe('remote change signals', () => {
     await db.syncNow();
     await vi.waitFor(() => expect(pulls).toBe(2));
   });
+});
+
+it('several edits sent as one are based on the version the server knows', async () => {
+  const { remote, pushes, outbox } = fakeRemote();
+  const db = await startWorker().openTab({ remote });
+  outbox.push(remoteDoc('a', 1, { n: 0 }, 1000));
+  await db.syncNow();
+  await db.pauseSync();
+  await db.put('todos', { id: 'a', n: 1 });
+  await db.put('todos', { id: 'a', n: 2 });
+  await db.syncNow();
+  expect(pushes.flat()).toMatchObject([
+    { doc: { n: 2 }, base: { version: 1, updatedAt: 1000 } },
+  ]);
 });

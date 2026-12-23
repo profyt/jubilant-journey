@@ -30,7 +30,7 @@
 - Передавайте `sharedWorkerUrl` / `dedicatedWorkerUrl` (или дефолты пакета) — не используйте голый `new URL('worker-sync-db/…', import.meta.url)` в приложении
 - Один `dbName` во всех вкладках. Схемы могут временно различаться, если они совместимы (обновление только добавляет коллекции и индексы); изменённый `keyPath` или ключ индекса даёт `SchemaMismatch`
 - SharedWorker есть в Chromium, Firefox и Safari 16+. В старых версиях Chrome для Android и некоторых WebView его нет: тогда у каждой вкладки свой dedicated worker, изменения по умолчанию передаются через BroadcastChannel (`crossTabFallback: 'auto'`), а Web Lock не даёт вкладкам синхронизироваться одновременно. Проверить режим можно через `getWorkerMode()` / `getCrossTabTransport()` / `getDiagnostics()`
-- Soft-delete; **LWW** по `_updatedAt` / `_version` (смотреть через `onConflict` — не CRDT)
+- Soft-delete; **LWW** по `_updatedAt` / `_version` по умолчанию или своё слияние в `resolveConflict` (это не CRDT)
 
 ## Установка
 

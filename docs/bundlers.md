@@ -37,7 +37,8 @@ You can omit both options — `createDatabase` uses these exports as defaults.
 ### Alternative: explicit `?url` import (Vite)
 
 ```typescript
-import sharedWorkerUrl from 'worker-sync-db/dist/shared-worker/entry.js?url';
+import sharedWorkerUrl from 'worker-sync-db/shared-worker?url';
+import dedicatedWorkerUrl from 'worker-sync-db/dedicated-worker?url';
 ```
 
 Useful if your toolchain does not trace `new URL` in dependencies.
@@ -50,18 +51,9 @@ When linking the library from the repo root:
 "worker-sync-db": "file:../.."
 ```
 
-Point URLs at `dist` after building the library:
+Build the library first, then allow Vite to read it in `vite.config.ts`:
 
-```typescript
-sharedWorker: new URL(
-  '../../node_modules/worker-sync-db/dist/shared-worker/entry.js',
-  import.meta.url,
-),
-```
-
-Or use alias in `vite.config.ts`:
-
-```typescript
+```typescript nocheck
 import { defineConfig } from 'vite';
 import path from 'node:path';
 
@@ -80,23 +72,9 @@ export default defineConfig({
 });
 ```
 
-### Optional: explicit worker import
-
-```typescript
-import SharedWorkerUrl from 'worker-sync-db/shared-worker?url';
-// use sharedWorker: SharedWorkerUrl
-```
-
 ## Webpack 5
 
-Use `new URL(..., import.meta.url)` with `module.parser.javascript.importMeta` enabled (default in Webpack 5).
-
-```typescript
-sharedWorker: new URL(
-  'worker-sync-db/dist/shared-worker/entry.js',
-  import.meta.url,
-),
-```
+Pass `sharedWorkerUrl` and `dedicatedWorkerUrl`, or omit both. The package creates them with `new URL(..., import.meta.url)`, which Webpack 5 recognizes and turns into assets.
 
 Configure `output.workerChunkFilename` if you customize worker output.
 
@@ -109,7 +87,7 @@ const db = await createDatabase({
   schema,
   dbName: 'my-app',
   mode: 'dedicated',
-  dedicatedWorker: new URL('worker-sync-db/dedicated-worker', import.meta.url),
+  dedicatedWorker: dedicatedWorkerUrl,
 });
 ```
 

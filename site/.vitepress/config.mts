@@ -28,6 +28,7 @@ function guideSidebar(prefix: '' | '/ru'): DefaultTheme.SidebarItem[] {
       {
         text: 'Возможности',
         items: [
+          { text: 'Рецепты', link: `${p}/guide/recipes` },
           { text: 'React-хуки', link: `${p}/guide/react` },
           { text: 'Свой бэкенд (BYO sync)', link: `${p}/guide/sync` },
           { text: 'Несколько вкладок', link: `${p}/guide/multi-tab` },
@@ -56,6 +57,7 @@ function guideSidebar(prefix: '' | '/ru'): DefaultTheme.SidebarItem[] {
     {
       text: 'Features',
       items: [
+        { text: 'Recipes', link: '/guide/recipes' },
         { text: 'React hooks', link: '/guide/react' },
         { text: 'Remote / BYO sync', link: '/guide/sync' },
         { text: 'Multi-tab', link: '/guide/multi-tab' },

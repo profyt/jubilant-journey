@@ -12,14 +12,11 @@ const shared = {
 export default defineConfig([
   {
     ...shared,
-    entry: { index: 'src/index.ts' },
+    // Built together so that both share one declaration of `DatabaseClient`.
+    // With a copy in each, the hooks cannot infer the schema from `db`.
+    entry: { index: 'src/index.ts', 'react/index': 'src/react/index.ts' },
     clean: true,
-    external: ['idb'],
-  },
-  {
-    ...shared,
-    entry: { 'react/index': 'src/react/index.ts' },
-    external: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+    external: ['idb', 'react', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
   },
   {
     ...shared,

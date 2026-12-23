@@ -8,7 +8,7 @@ worker-sync-db uses an **offline-first** model:
 2. When `remote` is configured, each mutation is appended to `sync_queue` as a `PendingOp` (local-only DBs do not enqueue).
 3. After writes, sync is **debounced** (~300ms) via `scheduleSync`. Explicit `syncNow()` runs immediately.
 4. On sync failure, the worker schedules an **exponential backoff** retry (with jitter), exposed as `SyncStatus.nextSyncAt`. Auto-sync pauses while `online: false` and resumes on `online`. Call `pauseSync()` / `resumeSync()` to suspend or resume automatic sync without going offline (`SyncStatus.paused`).
-5. Remote changes merge with **LWW** (last write wins) using `_updatedAt` and `_version`, then **broadcast** to subscribed tabs as `change` events.
+5. Remote changes are applied: by default the last write wins (`_updatedAt`, then `_version`), or your [`resolveConflict`](#resolving-conflicts) decides. They are then **broadcast** to subscribed tabs as `change` events.
 
 ## Delegate vs fetch
 
@@ -40,7 +40,6 @@ Use when you need custom auth, retries, or non-REST protocols.
 const db = await createDatabase({
   schema,
   dbName: 'my-app',
-  sharedWorker: new URL('worker-sync-db/shared-worker', import.meta.url),
   remote: {
     async pull(cursor) {
       const res = await fetch(`/api/sync/pull?cursor=${cursor ?? ''}`);
@@ -85,7 +84,7 @@ remote: {
   },
 },
 onConflict: (conflict) => {
-  // Inspect only — v1 is last-write-wins; no CRDT merge hook.
+  // Inspect only. To merge, use `resolveConflict`.
   if (conflict.kind === 'push') {
     console.warn('Push conflict', conflict.opId, conflict.reason);
   } else if (conflict.outcome === 'remote-applied') {
@@ -122,7 +121,8 @@ One connection serves all tabs.
 
 ```typescript
 remote: {
-  pull, push,
+  pull: async () => ({ changes: [], nextCursor: null }), // as above
+  push: async () => ({ applied: [] }), // as above
   subscribe(onChange) {
     const socket = new WebSocket('/api/changes');
     socket.onmessage = onChange;
@@ -146,6 +146,7 @@ resolveConflict: ({ collection, id, local, remote }) => {
 - For documents without unsynced edits, the server's version is always taken, whatever the clocks say.
 - If the document is edited while the handler runs, the handler is called again.
 - If it throws, the sync fails and is retried; nothing is lost.
+- Before pushing, the client first pulls, so that a later edit cannot replace the other side's version unseen. If another device pushes in the moment between, a last-write-wins server still keeps only the later write. To rule that out, let the server report a conflict when an op's `base` is not the version it stores: the client then pulls and merges.
 - It has 30 seconds to answer, so do not wait for the user in it. To ask the user, keep one side now and `put` the chosen version later.
 
 ## Tuning
@@ -236,9 +237,9 @@ On pull, when a remote change competes with an existing local doc, `onConflict` 
 
 `nextCursor` is stored in IndexedDB meta and sent on the next pull. With `hasMore: true` the client pulls the next page at once; the cursor is saved after every page.
 
-## Mock adapter / REST starter
+## Demo server / REST starter
 
-- Full demo (delegate mock): [examples/vite-react-todos/src/sync/mockAdapter.ts](../examples/vite-react-todos/src/sync/mockAdapter.ts)
+- Demo with two devices: [examples/vite-react-todos/src/sync/demoServer.ts](../examples/vite-react-todos/src/sync/demoServer.ts)
 - **REST + auth headers starter:** [examples/vite-react-rest-starter](../examples/vite-react-rest-starter) — `FetchSyncConfig` with `Authorization` and a Vite mock `/api/sync/*`
 
 ## SyncStatus

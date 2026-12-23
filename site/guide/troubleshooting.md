@@ -49,9 +49,10 @@ new URL('worker-sync-db/shared-worker', import.meta.url)
 import { createDatabase, sharedWorkerUrl, dedicatedWorkerUrl } from 'worker-sync-db';
 
 await createDatabase({
+  schema,
+  dbName: 'my-app',
   sharedWorker: sharedWorkerUrl,
   dedicatedWorker: dedicatedWorkerUrl,
-  // ...
 });
 // or omit both — they are the defaults
 ```

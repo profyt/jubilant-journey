@@ -2,8 +2,6 @@
 
 On `connect`, worker-sync-db compares the stored collections and indexes with your schema. If any are missing, it raises the IndexedDB version by one and adds them. Compatible changes upgrade automatically; incompatible ones throw `SchemaMismatch`.
 
-Conflicts remain **last-write-wins** on `_updatedAt` / `_version` — not CRDT.
-
 ## Compatible vs breaking
 
 | Change | Kind | What happens |

@@ -4,7 +4,7 @@ Core surface of `worker-sync-db`. Types are inferred from your schema via `defin
 
 ## `createDatabase(options)`
 
-```typescript
+```typescript nocheck
 function createDatabase<S extends CollectionSchema>(
   options: CreateDatabaseOptions<S>,
 ): Promise<DatabaseClient<S>>;
@@ -20,7 +20,9 @@ function createDatabase<S extends CollectionSchema>(
 | `dedicatedWorker` | `string \| URL` | recommended | URL to dedicated-worker bundle |
 | `mode` | `'auto' \| 'shared' \| 'dedicated'` | no | Default `'auto'` |
 | `remote` | `RemoteSyncAdapter \| FetchSyncConfig` | no | Enables sync |
-| `onConflict` | `(conflict: Conflict) => void` | no | Inspect push + pull LWW outcomes (default LWW; not CRDT) |
+| `onConflict` | `(conflict: Conflict) => void` | no | Told about push conflicts and last-write-wins outcomes; does not change them |
+| `resolveConflict` | `(conflict: EditConflict) => 'local' \| 'remote' \| doc` | no | [Merge](/guide/recipes#merge) a remote version with unsynced local edits |
+| `syncOptions` | `SyncOptions` | no | Timing, batch size, coalescing, cleanup of deleted documents |
 
 Throws if `window` is undefined (SSR).
 
@@ -36,7 +38,7 @@ import { sharedWorkerUrl, dedicatedWorkerUrl } from 'worker-sync-db';
 
 ### `get(collection, id)`
 
-```typescript
+```typescript nocheck
 get<C extends keyof S & string>(
   collection: C,
   id: string,
@@ -47,7 +49,7 @@ Returns the document or `null` if missing or soft-deleted.
 
 ### `put(collection, doc)`
 
-```typescript
+```typescript nocheck
 put<C extends keyof S & string>(
   collection: C,
   doc: Record<string, unknown> & { id: string },
@@ -58,7 +60,7 @@ Upserts a document. Adds `_version`, `_updatedAt`. Enqueues a sync op when `remo
 
 ### `delete(collection, id)`
 
-```typescript
+```typescript nocheck
 delete<C extends keyof S & string>(
   collection: C,
   id: string,
@@ -69,7 +71,7 @@ Soft-deletes (`_deleted: true`). Returns the updated document or throws `NotFoun
 
 ### `batch(ops)`
 
-```typescript
+```typescript nocheck
 batch(ops: BatchOp[]): Promise<BatchResultItem[]>;
 ```
 
@@ -77,7 +79,7 @@ Put/delete across one or more collections in a **single IndexedDB transaction**.
 
 ### `query(collection, opts?)`
 
-```typescript
+```typescript nocheck
 query<C extends keyof S & string>(
   collection: C,
   opts?: QueryOptions,
@@ -93,7 +95,7 @@ query<C extends keyof S & string>(
 
 ### `subscribe(collection, listener, filter?)`
 
-```typescript
+```typescript nocheck
 subscribe<C extends keyof S & string>(
   collection: C,
   listener: (event: ChangeEvent<InferDoc<S, C>>) => void,
@@ -103,7 +105,7 @@ subscribe<C extends keyof S & string>(
 
 `ChangeEvent`:
 
-```typescript
+```typescript nocheck
 {
   type: 'put' | 'delete';
   collection: string;
@@ -120,7 +122,7 @@ Also receives changes applied from remote `pull` (not only local multi-tab write
 
 ### `syncNow()`
 
-```typescript
+```typescript nocheck
 syncNow(): Promise<SyncStatus>;
 ```
 
@@ -128,7 +130,7 @@ Pushes pending operations, then pulls remote changes. No-op queue flush if `remo
 
 ### `getSyncStatus()` / `onSyncStatusChange(listener)`
 
-```typescript
+```typescript nocheck
 interface SyncStatus {
   pending: number;
   failed: number; // push-conflict marked ops
@@ -144,7 +146,7 @@ Queue helpers: `getPendingOps()`, `discardPendingOps(opIds?)`, `discardFailedOps
 
 ### `getDiagnostics()`
 
-```typescript
+```typescript nocheck
 getDiagnostics(): Promise<DatabaseDiagnostics>;
 ```
 
@@ -162,7 +164,7 @@ Sends `disconnect`, closes the port, rejects in-flight RPCs.
 
 ### `defineSchema` / `CollectionSchema`
 
-```typescript
+```typescript nocheck
 type CollectionSchema = Record<
   string,
   { keyPath: string; indexes?: Record<string, string> }
@@ -173,7 +175,7 @@ function defineSchema<S extends CollectionSchema>(schema: S): S;
 
 ### `DocumentMeta`
 
-```typescript
+```typescript nocheck
 interface DocumentMeta {
   id: string;
   _version: number;
@@ -184,7 +186,7 @@ interface DocumentMeta {
 
 ### Sync adapters
 
-```typescript
+```typescript nocheck
 interface RemoteSyncAdapter {
   pull(cursor: string | null): Promise<{
     changes: RemoteChange[];

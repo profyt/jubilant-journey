@@ -2,7 +2,7 @@
 
 ## `createDatabase(options)`
 
-```typescript
+```typescript nocheck
 function createDatabase<S extends CollectionSchema>(
   options: CreateDatabaseOptions<S>,
 ): Promise<DatabaseClient<S>>;
@@ -39,7 +39,7 @@ import { sharedWorkerUrl, dedicatedWorkerUrl } from 'worker-sync-db';
 
 ### `get(collection, id)`
 
-```typescript
+```typescript nocheck
 get<C extends keyof S & string>(
   collection: C,
   id: string,
@@ -52,7 +52,7 @@ Returns the document or `null` if missing or soft-deleted.
 
 ### `put(collection, doc)`
 
-```typescript
+```typescript nocheck
 put<C extends keyof S & string>(
   collection: C,
   doc: Record<string, unknown> & { id: string },
@@ -65,7 +65,7 @@ Upserts a document. Adds `_version`, `_updatedAt`. Enqueues a sync op when `remo
 
 ### `delete(collection, id)`
 
-```typescript
+```typescript nocheck
 delete<C extends keyof S & string>(
   collection: C,
   id: string,
@@ -78,7 +78,7 @@ Soft-deletes (`_deleted: true`). Returns the updated document or throws `NotFoun
 
 ### `putMany(collection, docs)`
 
-```typescript
+```typescript nocheck
 putMany<C extends keyof S & string>(
   collection: C,
   docs: Array<Record<string, unknown> & { id: string }>,
@@ -91,7 +91,7 @@ Upserts many documents in **one IndexedDB transaction**. Enqueues one sync op pe
 
 ### `deleteMany(collection, ids)`
 
-```typescript
+```typescript nocheck
 deleteMany<C extends keyof S & string>(
   collection: C,
   ids: string[],
@@ -104,7 +104,7 @@ Soft-deletes the given ids in one transaction. **Missing ids are skipped** (no e
 
 ### `clear(collection)`
 
-```typescript
+```typescript nocheck
 clear<C extends keyof S & string>(collection: C): Promise<InferDoc<S, C>[]>;
 ```
 
@@ -114,7 +114,7 @@ Soft-deletes **all non-deleted** documents in the collection (same semantics as 
 
 ### `batch(ops)`
 
-```typescript
+```typescript nocheck
 batch(ops: BatchOp[]): Promise<BatchResultItem[]>;
 
 type BatchOp =
@@ -151,7 +151,7 @@ Apply put / putMany / delete / clear across **one or more collections** in a **s
 
 ### `query(collection, opts?)`
 
-```typescript
+```typescript nocheck
 query<C extends keyof S & string>(
   collection: C,
   opts?: QueryOptions,
@@ -171,7 +171,7 @@ query<C extends keyof S & string>(
 
 ### `count(collection, opts?)`
 
-```typescript
+```typescript nocheck
 count<C extends keyof S & string>(
   collection: C,
   opts?: Omit<QueryOptions, 'limit'>,
@@ -184,7 +184,7 @@ Returns how many documents match the same `index` / `range` / `includeDeleted` o
 
 ### `subscribe(collection, listener, filter?)`
 
-```typescript
+```typescript nocheck
 subscribe<C extends keyof S & string>(
   collection: C,
   listener: (event: ChangeEvent<InferDoc<S, C>>) => void,
@@ -194,7 +194,7 @@ subscribe<C extends keyof S & string>(
 
 `ChangeEvent`:
 
-```typescript
+```typescript nocheck
 {
   type: 'put' | 'delete';
   collection: string;
@@ -213,7 +213,7 @@ Also receives changes applied from remote `pull` (not only local multi-tab write
 
 ### `syncNow()`
 
-```typescript
+```typescript nocheck
 syncNow(): Promise<SyncStatus>;
 ```
 
@@ -223,11 +223,11 @@ Pushes pending operations, then pulls remote changes. No-op queue flush if `remo
 
 ### `getSyncStatus()`
 
-```typescript
+```typescript nocheck
 getSyncStatus(): Promise<SyncStatus>;
 ```
 
-```typescript
+```typescript nocheck
 interface SyncStatus {
   pending: number;
   /** Ops with `failedReason` after a push conflict */
@@ -244,7 +244,7 @@ interface SyncStatus {
 
 ### `getPendingOps()` / `discardPendingOps()` / `discardFailedOps()`
 
-```typescript
+```typescript nocheck
 getPendingOps(): Promise<PendingOp[]>;
 discardPendingOps(opIds?: string[]): Promise<SyncStatus>;
 discardFailedOps(): Promise<SyncStatus>;
@@ -256,7 +256,7 @@ discardFailedOps(): Promise<SyncStatus>;
 
 ### `pauseSync()` / `resumeSync()`
 
-```typescript
+```typescript nocheck
 pauseSync(): Promise<SyncStatus>;
 resumeSync(): Promise<SyncStatus>;
 ```
@@ -267,7 +267,7 @@ Suspend or resume **automatic** sync (debounce / backoff). Explicit `syncNow()` 
 
 ### `purgeDeleted(options?)`
 
-```typescript
+```typescript nocheck
 purgeDeleted(options?: { olderThanMs?: number }): Promise<number>;
 ```
 
@@ -288,7 +288,7 @@ Asks the browser not to evict this site's data. Some browsers show a prompt.
 
 ### `getDiagnostics()`
 
-```typescript
+```typescript nocheck
 getDiagnostics(): Promise<DatabaseDiagnostics>;
 ```
 
@@ -305,7 +305,7 @@ Read-only health snapshot:
 
 ### `onSyncStatusChange(listener)`
 
-```typescript
+```typescript nocheck
 onSyncStatusChange(listener: (status: SyncStatus) => void): () => void;
 ```
 
@@ -315,7 +315,7 @@ Fired when sync status changes (including after `put` / `delete` refresh pending
 
 ### `close()`
 
-```typescript
+```typescript nocheck
 close(): void;
 ```
 
@@ -327,7 +327,7 @@ Sends `disconnect`, closes the port, rejects in-flight RPCs.
 
 ### `CollectionSchema` / `defineSchema` / `defineCollection`
 
-```typescript
+```typescript nocheck
 type CollectionDef<TDoc = Record<string, unknown>> = {
   keyPath: string;
   indexes?: Record<string, string>;
@@ -352,7 +352,7 @@ Prefer `defineSchema({ todos: defineCollection<Todo>({ … }) })` so collection 
 
 ### `DocumentMeta`
 
-```typescript
+```typescript nocheck
 interface DocumentMeta {
   id: string;
   _version: number;
@@ -363,7 +363,7 @@ interface DocumentMeta {
 
 ### `RemoteSyncAdapter`
 
-```typescript
+```typescript nocheck
 interface RemoteSyncAdapter {
   pull(cursor: string | null): Promise<{
     changes: RemoteChange[];
@@ -378,7 +378,7 @@ interface RemoteSyncAdapter {
 
 ### `FetchSyncConfig`
 
-```typescript
+```typescript nocheck
 interface FetchSyncConfig {
   pullUrl: string;
   pushUrl: string;
