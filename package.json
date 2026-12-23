@@ -69,6 +69,7 @@
     "docs:dev": "npm run dev --prefix site",
     "docs:build": "npm run build --prefix site",
     "docs:preview": "npm run preview --prefix site",
+    "docs:check": "node scripts/check-doc-snippets.mjs",
     "site:install": "npm ci --prefix site"
   },
   "dependencies": {

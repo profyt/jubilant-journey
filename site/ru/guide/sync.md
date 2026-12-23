@@ -5,9 +5,11 @@ worker-sync-db работает по модели **offline-first** с опци�
 1. `put` / `delete` сразу пишут в IndexedDB.
 2. Если настроен `remote`, каждая мутация добавляется в `sync_queue` как `PendingOp` (без `remote` очередь не наполняется).
 3. `syncNow()` (также планируется после записей) отправляет отложенные операции, затем забирает удалённые изменения.
-4. Удалённые изменения мержатся по **LWW** (last write wins) через `_updatedAt` и `_version`, затем **рассылаются** подписанным вкладкам как события `change`.
+4. Удалённые изменения применяются и **рассылаются** подписанным вкладкам как события `change`.
 
-Конфликты решаются last-write-wins по времени — в v1 нет CRDT.
+Если два устройства изменили один документ, по умолчанию побеждает последняя запись (`_updatedAt`, затем `_version`). Чтобы объединять правки, передайте [`resolveConflict`](/ru/guide/recipes#merge).
+
+<SyncFlow lang="ru" />
 
 ## Delegate vs fetch
 
@@ -61,6 +63,8 @@ remote: {
 
 ## Дополнительные возможности
 
+Готовый код для каждой задачи есть в [рецептах](/ru/guide/recipes).
+
 | Задача | Опция |
 |--------|-------|
 | Токен с ограниченным сроком | `remote.getHeaders({ unauthorized })`: вызывается перед каждым запросом и ещё раз после `401` |
@@ -104,7 +108,7 @@ remote: {
 }
 ```
 
-Применённые `opId` удаляются из локальной очереди. Опциональные `conflicts` в ответе push вызывают `onConflict` с `{ kind: 'push', ... }`. Pull LWW по уже существующему локальному документу также шлёт `{ kind: 'lww', outcome, local, remote, ... }` после решения LWW (только наблюдение; чтобы переопределить — снова `put`).
+Применённые `opId` удаляются из локальной очереди. Опциональные `conflicts` в ответе push вызывают `onConflict` с `{ kind: 'push', ... }`. Pull LWW по уже существующему локальному документу также шлёт `{ kind: 'lww', outcome, local, remote, ... }` после решения LWW (для журнала; чтобы изменить исход, используйте `resolveConflict`).
 
 ### Ответ pull
 
@@ -152,6 +156,6 @@ await db.syncNow(); // работает и при pause
 | `online` | `navigator.onLine` в worker |
 | `paused` | Пользователь поставил автоматический sync на паузу |
 
-## Mock-адаптер
+## Сервер демо
 
-В React-примере используется in-memory адаптер с искусственной задержкой — см. [`examples/vite-react-todos/src/sync/mockAdapter.ts`](https://github.com/profyt/jubilant-journey/blob/main/examples/vite-react-todos/src/sync/mockAdapter.ts) и попробуйте в [живом демо](https://profyt.github.io/jubilant-journey/).
+[Живое демо](https://profyt.github.io/jubilant-journey/) показывает два устройства и небольшой имитированный сервер: [`demoServer.ts`](https://github.com/profyt/jubilant-journey/blob/main/examples/vite-react-todos/src/sync/demoServer.ts).

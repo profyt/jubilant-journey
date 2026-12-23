@@ -26,11 +26,23 @@ features:
     details: Optional worker-sync-db/react hooks — useQuery, useSubscribe, useSyncStatus — peer React 18+.
 ---
 
+<script setup>
+import { withBase } from 'vitepress';
+</script>
+
+<a class="demo-shot" href="https://profyt.github.io/jubilant-journey/">
+  <picture>
+    <source :srcset="withBase('/demo-en.png')" media="(prefers-reduced-motion: reduce)">
+    <img src="/demo-en.webp" width="1100" height="455" alt="Demo: a phone edits a task offline while a laptop ticks it off; after the network returns both devices have both edits">
+  </picture>
+</a>
+
 ## Quick links
 
 <div class="site-cta-row">
   <a class="primary" href="./guide/getting-started">Getting started</a>
   <a href="./guide/api">API overview</a>
+  <a href="./guide/recipes">Recipes</a>
   <a href="./guide/react">React hooks</a>
   <a href="./guide/sync">Remote sync</a>
   <a href="https://profyt.github.io/jubilant-journey/">Open live demo</a>

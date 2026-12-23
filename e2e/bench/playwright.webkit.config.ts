@@ -11,7 +11,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
  */
 export default defineConfig({
   testDir: '.',
-  testMatch: /(webkit-smoke|reliability)\.spec\.ts/,
+  testMatch: /(webkit-smoke|reliability|demo)\.spec\.ts/,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 3 : 0,

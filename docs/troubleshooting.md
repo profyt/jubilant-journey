@@ -63,7 +63,12 @@ The worker `error` handler closes the port; the next RPC throws `Port closed`.
 ```typescript
 import { createDatabase, sharedWorkerUrl, dedicatedWorkerUrl } from 'worker-sync-db';
 
-await createDatabase({ sharedWorker: sharedWorkerUrl, dedicatedWorker: dedicatedWorkerUrl, ... });
+await createDatabase({
+  schema,
+  dbName: 'my-app',
+  sharedWorker: sharedWorkerUrl,
+  dedicatedWorker: dedicatedWorkerUrl,
+});
 // or omit both — they are the defaults
 ```
 

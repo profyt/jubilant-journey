@@ -44,7 +44,8 @@ const db = await createDatabase({
 ## Vite — явный импорт `?url`
 
 ```typescript
-import sharedWorkerUrl from 'worker-sync-db/dist/shared-worker/entry.js?url';
+import sharedWorkerUrl from 'worker-sync-db/shared-worker?url';
+import dedicatedWorkerUrl from 'worker-sync-db/dedicated-worker?url';
 ```
 
 Полезно, если сборка не отслеживает `new URL` внутри зависимостей.
@@ -61,14 +62,7 @@ import sharedWorkerUrl from 'worker-sync-db/dist/shared-worker/entry.js?url';
 
 ## Webpack 5
 
-Используйте `new URL(..., import.meta.url)` с включённым `module.parser.javascript.importMeta` (по умолчанию в Webpack 5).
-
-```typescript
-sharedWorker: new URL(
-  'worker-sync-db/dist/shared-worker/entry.js',
-  import.meta.url,
-),
-```
+Передайте `sharedWorkerUrl` и `dedicatedWorkerUrl` или не указывайте ничего. Пакет создаёт их через `new URL(..., import.meta.url)`, а Webpack 5 распознаёт такую запись и добавляет файлы в сборку.
 
 ## Только dedicated worker
 

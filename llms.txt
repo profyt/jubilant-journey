@@ -14,7 +14,7 @@ npm: `worker-sync-db` · MIT · browser-only (needs `window`)
 ## When not to use
 
 - Server-side / Node storage (this is browser IndexedDB only)
-- You need CRDTs or complex conflict resolution (v1 is last-write-wins on timestamps)
+- You need CRDTs (by default the last write wins; `resolveConflict` can merge a document's fields)
 - Local storage with no sync to your own API — use Dexie or raw `idb`. Dexie `liveQuery` also updates across tabs (since 3.2)
 - You need rich queries or a mature plugin ecosystem — use Dexie
 

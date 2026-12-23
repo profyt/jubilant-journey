@@ -44,7 +44,8 @@ Do **not** write `new URL('worker-sync-db/shared-worker', import.meta.url)` in a
 ## Vite — explicit `?url` import
 
 ```typescript
-import sharedWorkerUrl from 'worker-sync-db/dist/shared-worker/entry.js?url';
+import sharedWorkerUrl from 'worker-sync-db/shared-worker?url';
+import dedicatedWorkerUrl from 'worker-sync-db/dedicated-worker?url';
 ```
 
 Useful if your toolchain does not trace `new URL` in dependencies.
@@ -61,14 +62,7 @@ Build the library first (`npm run build` at the repo root), then point URLs at `
 
 ## Webpack 5
 
-Use `new URL(..., import.meta.url)` with `module.parser.javascript.importMeta` enabled (default in Webpack 5).
-
-```typescript
-sharedWorker: new URL(
-  'worker-sync-db/dist/shared-worker/entry.js',
-  import.meta.url,
-),
-```
+Pass `sharedWorkerUrl` and `dedicatedWorkerUrl`, or omit both. The package creates them with `new URL(..., import.meta.url)`, which Webpack 5 recognizes and turns into assets.
 
 ## Dedicated worker only
 

@@ -5,18 +5,26 @@ Copy-paste starters for a vanilla (non-React) app. API matches the published `wo
 ## Schema + open
 
 ```typescript
+// db.ts
 import {
   createDatabase,
+  defineCollection,
   defineSchema,
   sharedWorkerUrl,
   dedicatedWorkerUrl,
 } from 'worker-sync-db';
 
-const schema = defineSchema({
-  todos: {
+export type Todo = {
+  id: string;
+  title: string;
+  status: 'open' | 'done';
+};
+
+export const schema = defineSchema({
+  todos: defineCollection<Todo>({
     keyPath: 'id',
     indexes: { byStatus: 'status' },
-  },
+  }),
 });
 
 export type AppSchema = typeof schema;
@@ -38,12 +46,6 @@ export async function openAppDb() {
 import type { DatabaseClient } from 'worker-sync-db';
 import type { AppSchema } from './db';
 
-type Todo = {
-  id: string;
-  title: string;
-  status: 'open' | 'done';
-};
-
 export async function addTodo(
   db: DatabaseClient<AppSchema>,
   title: string,
@@ -52,7 +54,7 @@ export async function addTodo(
     id: crypto.randomUUID(),
     title,
     status: 'open',
-  } satisfies Todo);
+  });
 }
 
 export async function listOpen(db: DatabaseClient<AppSchema>) {
@@ -75,14 +77,20 @@ export async function completeTodo(
 ## Live UI with `subscribe`
 
 ```typescript
+import { openAppDb } from './db';
+
 const db = await openAppDb();
 const listEl = document.querySelector('#todos')!;
 
 async function render() {
   const todos = await db.query('todos');
-  listEl.innerHTML = todos
-    .map((t) => `<li data-id="${t.id}">${t.title} — ${t.status}</li>`)
-    .join('');
+  listEl.replaceChildren(
+    ...todos.map((todo) => {
+      const item = document.createElement('li');
+      item.textContent = `${todo.title} — ${todo.status}`; // text, never HTML
+      return item;
+    }),
+  );
 }
 
 await render();

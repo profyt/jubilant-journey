@@ -1,48 +1,32 @@
-import { defineSchema } from 'worker-sync-db';
+import {
+  defineCollection,
+  defineSchema,
+  type DocInput,
+  type InferDoc,
+} from 'worker-sync-db';
 
 export const schema = defineSchema({
-  todos: {
-    keyPath: 'id',
-    indexes: { byStatus: 'status' },
-  },
-  activity: {
-    keyPath: 'id',
-    indexes: { byAt: 'at' },
-  },
+  tasks: defineCollection<{
+    id: string;
+    title: string;
+    done: boolean;
+    createdAt: number;
+    /** When each field was last edited, so that edits can be merged by field. */
+    titleAt: number;
+    doneAt: number;
+  }>({ keyPath: 'id' }),
 });
 
-export type TodoStatus = 'open' | 'done';
+export type Task = InferDoc<typeof schema, 'tasks'>;
+export type TaskInput = DocInput<typeof schema, 'tasks'>;
 
-export type Todo = {
-  id: string;
-  title: string;
-  status: TodoStatus;
-  agent?: string;
-};
-
-export type TodoDoc = Todo & {
-  _version: number;
-  _updatedAt: number;
-  _deleted?: boolean;
-};
-
-export type ActivityKind =
-  | 'agent_write'
-  | 'agent_toggle'
-  | 'remote_pull'
-  | 'sync'
-  | 'user';
-
-export type Activity = {
-  id: string;
-  at: number;
-  kind: ActivityKind;
-  agent: string;
-  message: string;
-};
-
-export type ActivityDoc = Activity & {
-  _version: number;
-  _updatedAt: number;
-  _deleted?: boolean;
-};
+export function newTask(title: string, createdAt = Date.now()): TaskInput {
+  return {
+    id: crypto.randomUUID(),
+    title,
+    done: false,
+    createdAt,
+    titleAt: createdAt,
+    doneAt: createdAt,
+  };
+}

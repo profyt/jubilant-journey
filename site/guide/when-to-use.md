@@ -30,7 +30,7 @@ Multi-tab live updates alone are not a reason to choose worker-sync-db over Dexi
 - Pass `sharedWorkerUrl` / `dedicatedWorkerUrl` (or package defaults) — do not use bare `new URL('worker-sync-db/…', import.meta.url)` in apps
 - Same `dbName` on every tab. Tabs may briefly run different compatible schemas (upgrades only add stores and indexes); a changed key path gives `SchemaMismatch`
 - SharedWorker: Chromium, Firefox, Safari 16+. Older Chrome for Android versions and some WebViews lack it → dedicated worker per tab; default `crossTabFallback: 'auto'` relays live changes over BroadcastChannel, and a Web Lock keeps sync runs from overlapping across tabs. Check `getWorkerMode()` / `getCrossTabTransport()` / `getDiagnostics()`
-- Soft deletes; **LWW** on `_updatedAt` / `_version` (inspect with `onConflict` — not CRDT)
+- Soft deletes; **LWW** on `_updatedAt` / `_version` by default, or your own merge in `resolveConflict` (not a CRDT)
 
 ## Install
 

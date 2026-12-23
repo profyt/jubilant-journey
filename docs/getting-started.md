@@ -113,8 +113,7 @@ Each tab must call `subscribe` locally. The SharedWorker broadcasts change event
 const db = await createDatabase({
   schema,
   dbName: 'my-app',
-  sharedWorker: new URL('worker-sync-db/shared-worker', import.meta.url),
-  remote: myAdapter, // see sync.md
+  remote: { pullUrl: '/api/sync/pull', pushUrl: '/api/sync/push' }, // see sync.md
 });
 
 await db.syncNow();
@@ -137,5 +136,5 @@ Call when unmounting a SPA root or logging out. Other tabs keep their connection
 - [sync.md](sync.md) — backend contract
 - [optimistic.md](optimistic.md) — temp ids / optimistic put pattern
 - [migrations.md](migrations.md) — schema change / semver checklist
-- [examples/vite-react-todos](../examples/vite-react-todos) — full React demo
+- [examples/vite-react-todos](../examples/vite-react-todos) — two devices, offline edits and merging
 - [examples/vite-react-rest-starter](../examples/vite-react-rest-starter) — Vite + React starter with REST sync + auth headers

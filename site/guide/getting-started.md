@@ -17,15 +17,16 @@ Package: [`worker-sync-db` on npm](https://www.npmjs.com/package/worker-sync-db)
 A schema maps collection names to IndexedDB object stores:
 
 ```typescript
-import { defineSchema } from 'worker-sync-db';
+// schema.ts
+import { defineCollection, defineSchema } from 'worker-sync-db';
+
+type Todo = { id: string; title: string; status: 'open' | 'done' };
 
 export const schema = defineSchema({
-  todos: {
+  todos: defineCollection<Todo>({
     keyPath: 'id',
-    indexes: {
-      byStatus: 'status',
-    },
-  },
+    indexes: { byStatus: 'status' },
+  }),
   notes: {
     keyPath: 'id',
   },
@@ -34,6 +35,7 @@ export const schema = defineSchema({
 
 - `keyPath` — primary key field on each document (usually `'id'`).
 - `indexes` — optional named indexes for `query({ index: 'byStatus', range: ... })`.
+- `defineCollection<Todo>` — optional document type: `get`, `put`, `query` and the React hooks then know the fields. Without it, fields are `unknown`.
 
 `defineSchema` preserves literal collection names for typed `db.put('todos', ...)`.
 

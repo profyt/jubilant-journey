@@ -4,7 +4,7 @@
 
 ## `createDatabase(options)`
 
-```typescript
+```typescript nocheck
 function createDatabase<S extends CollectionSchema>(
   options: CreateDatabaseOptions<S>,
 ): Promise<DatabaseClient<S>>;
@@ -20,7 +20,9 @@ function createDatabase<S extends CollectionSchema>(
 | `dedicatedWorker` | `string \| URL` | рекомендуется | URL бандла dedicated-worker |
 | `mode` | `'auto' \| 'shared' \| 'dedicated'` | нет | По умолчанию `'auto'` |
 | `remote` | `RemoteSyncAdapter \| FetchSyncConfig` | нет | Включает синхронизацию |
-| `onConflict` | `(conflict: Conflict) => void` | нет | Наблюдение за исходами push и pull LWW (стратегия по умолчанию — LWW, не CRDT) |
+| `onConflict` | `(conflict: Conflict) => void` | нет | Сообщает о конфликтах push и исходах «побеждает последняя запись», но не меняет их |
+| `resolveConflict` | `(conflict: EditConflict) => 'local' \| 'remote' \| doc` | нет | [Объединить](/ru/guide/recipes#merge) версию с сервера с неотправленными правками |
+| `syncOptions` | `SyncOptions` | нет | Задержки, размер пачки, объединение правок, очистка удалённых документов |
 
 Бросает ошибку, если `window` не определён (SSR).
 
@@ -36,7 +38,7 @@ import { sharedWorkerUrl, dedicatedWorkerUrl } from 'worker-sync-db';
 
 ### `get(collection, id)`
 
-```typescript
+```typescript nocheck
 get<C extends keyof S & string>(
   collection: C,
   id: string,
@@ -47,7 +49,7 @@ get<C extends keyof S & string>(
 
 ### `put(collection, doc)`
 
-```typescript
+```typescript nocheck
 put<C extends keyof S & string>(
   collection: C,
   doc: Record<string, unknown> & { id: string },
@@ -58,7 +60,7 @@ Upsert документа. Добавляет `_version`, `_updatedAt`. Став
 
 ### `delete(collection, id)`
 
-```typescript
+```typescript nocheck
 delete<C extends keyof S & string>(
   collection: C,
   id: string,
@@ -69,7 +71,7 @@ Soft-delete (`_deleted: true`). Возвращает обновлённый до
 
 ### `batch(ops)`
 
-```typescript
+```typescript nocheck
 batch(ops: BatchOp[]): Promise<BatchResultItem[]>;
 ```
 
@@ -77,7 +79,7 @@ batch(ops: BatchOp[]): Promise<BatchResultItem[]>;
 
 ### `query(collection, opts?)`
 
-```typescript
+```typescript nocheck
 query<C extends keyof S & string>(
   collection: C,
   opts?: QueryOptions,
@@ -93,7 +95,7 @@ query<C extends keyof S & string>(
 
 ### `subscribe(collection, listener, filter?)`
 
-```typescript
+```typescript nocheck
 subscribe<C extends keyof S & string>(
   collection: C,
   listener: (event: ChangeEvent<InferDoc<S, C>>) => void,
@@ -103,7 +105,7 @@ subscribe<C extends keyof S & string>(
 
 `ChangeEvent`:
 
-```typescript
+```typescript nocheck
 {
   type: 'put' | 'delete';
   collection: string;
@@ -120,7 +122,7 @@ subscribe<C extends keyof S & string>(
 
 ### `syncNow()`
 
-```typescript
+```typescript nocheck
 syncNow(): Promise<SyncStatus>;
 ```
 
@@ -128,7 +130,7 @@ syncNow(): Promise<SyncStatus>;
 
 ### `getSyncStatus()` / `onSyncStatusChange(listener)`
 
-```typescript
+```typescript nocheck
 interface SyncStatus {
   pending: number;
   failed: number; // ops, помеченные после push-конфликта
@@ -144,7 +146,7 @@ interface SyncStatus {
 
 ### `getDiagnostics()`
 
-```typescript
+```typescript nocheck
 getDiagnostics(): Promise<DatabaseDiagnostics>;
 ```
 
@@ -162,7 +164,7 @@ getDiagnostics(): Promise<DatabaseDiagnostics>;
 
 ### `defineSchema` / `CollectionSchema`
 
-```typescript
+```typescript nocheck
 type CollectionSchema = Record<
   string,
   { keyPath: string; indexes?: Record<string, string> }
@@ -173,7 +175,7 @@ function defineSchema<S extends CollectionSchema>(schema: S): S;
 
 ### `DocumentMeta`
 
-```typescript
+```typescript nocheck
 interface DocumentMeta {
   id: string;
   _version: number;
@@ -184,7 +186,7 @@ interface DocumentMeta {
 
 ### Sync-адаптеры
 
-```typescript
+```typescript nocheck
 interface RemoteSyncAdapter {
   pull(cursor: string | null): Promise<{
     changes: RemoteChange[];

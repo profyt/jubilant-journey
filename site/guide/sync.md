@@ -5,9 +5,11 @@ worker-sync-db uses an **offline-first** model with optional bring-your-own back
 1. `put` / `delete` write to IndexedDB immediately.
 2. When `remote` is configured, each mutation is appended to `sync_queue` as a `PendingOp` (local-only DBs do not enqueue).
 3. `syncNow()` (also scheduled after writes) pushes pending ops, then pulls remote changes.
-4. Remote changes merge with **LWW** (last write wins) using `_updatedAt` and `_version`, then **broadcast** to subscribed tabs as `change` events.
+4. Remote changes are applied and **broadcast** to subscribed tabs as `change` events.
 
-Conflicts use last-write-wins on timestamps — no CRDT in v1.
+When two devices edit the same document, the last write wins by default (`_updatedAt`, then `_version`). To merge the edits instead, pass [`resolveConflict`](/guide/recipes#merge).
+
+<SyncFlow />
 
 ## Delegate vs fetch
 
@@ -61,6 +63,8 @@ remote: {
 
 ## Beyond the basics
 
+Working code for each of these is in the [recipes](/guide/recipes).
+
 | Need | Option |
 |------|--------|
 | Tokens that expire | `remote.getHeaders({ unauthorized })`: called before each request, and again after a `401` |
@@ -104,7 +108,7 @@ Full guide with examples: [docs/sync.md](https://github.com/profyt/jubilant-jour
 }
 ```
 
-Applied `opId`s are removed from the local queue. Optional push `conflicts` trigger `onConflict` with `{ kind: 'push', ... }`. Pull LWW against an existing local doc also emits `{ kind: 'lww', outcome, local, remote, ... }` after LWW has decided (inspect-only; re-`put` to override).
+Applied `opId`s are removed from the local queue. Optional push `conflicts` trigger `onConflict` with `{ kind: 'push', ... }`. Pull LWW against an existing local doc also emits `{ kind: 'lww', outcome, local, remote, ... }` after LWW has decided (for logging; use `resolveConflict` to change the outcome).
 
 ### Pull response
 
@@ -152,6 +156,6 @@ await db.syncNow(); // works while paused
 | `online` | `navigator.onLine` in worker |
 | `paused` | User paused automatic sync |
 
-## Mock adapter
+## Demo server
 
-The React example uses an in-memory adapter with artificial delay — see [`examples/vite-react-todos/src/sync/mockAdapter.ts`](https://github.com/profyt/jubilant-journey/blob/main/examples/vite-react-todos/src/sync/mockAdapter.ts) and try it in the [live demo](https://profyt.github.io/jubilant-journey/).
+The [live demo](https://profyt.github.io/jubilant-journey/) runs two devices against a small simulated server: [`demoServer.ts`](https://github.com/profyt/jubilant-journey/blob/main/examples/vite-react-todos/src/sync/demoServer.ts).

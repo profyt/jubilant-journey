@@ -18,11 +18,7 @@ Dedicated worker переиспользует тот же router/engine чере
 
 ## Fan-out между вкладками
 
-```
-Tab A ──put──► SharedWorker ──IDB write──► response to Tab A
-                    │
-                    └── change event ──► Tab B (if subscribed)
-```
+<SyncFlow lang="ru" />
 
 `ClientRegistry` хранит подписки по портам. `broadcastChange` шлёт `{ kind: 'change', collection, type, doc, id }` только клиентам, подписанным на эту коллекцию.
 
