@@ -8,6 +8,15 @@ export type QueryFilter = {
   value: unknown;
 };
 
+/** Filtered subscriptions receive matching puts only; deletes carry no doc. */
+export function matchesFilter(
+  event: Pick<ChangeEventPayload, 'type' | 'doc'>,
+  filter: QueryFilter,
+): boolean {
+  if (event.type === 'delete' || !event.doc) return false;
+  return event.doc[filter.field] === filter.value;
+}
+
 export type SyncConfig =
   | { kind: 'delegate' }
   | {

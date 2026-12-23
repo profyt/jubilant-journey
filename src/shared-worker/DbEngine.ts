@@ -199,6 +199,10 @@ export class DbEngine {
     return db;
   }
 
+  getName(): string | null {
+    return this.dbName;
+  }
+
   getSchema(): CollectionSchema | null {
     return this.schema;
   }

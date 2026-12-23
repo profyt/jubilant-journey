@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BroadcastChannel as NodeBroadcastChannel } from 'node:worker_threads';
 import { openDB } from 'idb';
 import { createDatabase, type DatabaseClient } from '../src/client/createDatabase.js';
 import { withOptimisticPut } from '../src/client/optimistic.js';
@@ -319,5 +320,77 @@ describe('withOptimisticPut rollback', () => {
       await fail();
     }).catch(() => undefined);
     expect((await db.get('todos', '1'))?.title).toBe('newest');
+  });
+});
+
+describe('subscriptions', () => {
+  it('each listener gets events for its own filter', async () => {
+    const db = await startWorker().openTab();
+    const seen: Record<string, string[]> = { open: [], done: [], all: [] };
+    const listen = (key: string, status?: string) =>
+      db.subscribe(
+        'todos',
+        (e) => seen[key]!.push(e.id),
+        status ? { field: 'status', value: status } : undefined,
+      );
+    listen('open', 'open');
+    await db.put('todos', { id: '1', status: 'open' });
+    const stopDone = listen('done', 'done');
+    const stopAll = listen('all');
+    await db.put('todos', { id: '2', status: 'done' });
+    stopAll();
+    stopDone();
+    await db.put('todos', { id: '3', status: 'done' });
+    await db.put('todos', { id: '4', status: 'open' });
+    expect(seen).toEqual({ open: ['1', '4'], done: ['2'], all: ['2'] });
+  });
+
+  it('without SharedWorker, a tab that is not subscribed still informs others', async () => {
+    class FakeWorker extends EventTarget {
+      constructor() {
+        super();
+        const engine = new DbEngine();
+        const registry = new ClientRegistry();
+        const router = new MessageRouter(engine, registry, new RemoteSync(engine, registry));
+        const channel = new MessageChannel();
+        router.attach(channel.port1);
+        setTimeout(() => {
+          const message = new Event('message');
+          Object.assign(message, { data: { type: 'port' }, ports: [channel.port2] });
+          this.dispatchEvent(message);
+        });
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('BroadcastChannel', NodeBroadcastChannel);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const dbName = uniqueName();
+    const openTab = () =>
+      createDatabase({ schema, dbName, mode: 'dedicated', dedicatedWorker: 'http://localhost/w.js' });
+    const [writer, reader] = [await openTab(), await openTab()];
+    const seen: string[] = [];
+    reader.subscribe('todos', (e) => seen.push(e.id), { field: 'status', value: 'open' });
+    await writer.put('todos', { id: '1', status: 'open' });
+    await writer.put('todos', { id: '2', status: 'done' });
+    await writer.put('todos', { id: '3', status: 'open' });
+    await vi.waitFor(() => expect(seen).toEqual(['1', '3']));
+    writer.close();
+    reader.close();
+  });
+});
+
+describe('document time', () => {
+  it('an edit is newer than its base even when the local clock is behind', async () => {
+    const engine = new DbEngine();
+    await engine.init(uniqueName(), schema);
+    const ahead = Date.now() + 3_600_000;
+    await engine.applyRemoteChange({
+      collection: 'todos',
+      kind: 'put',
+      doc: { id: '1', _version: 7, _updatedAt: ahead },
+    });
+    const { doc } = await engine.put('todos', { id: '1', title: 'edited' });
+    expect(doc._updatedAt).toBeGreaterThan(ahead);
+    expect((await engine.delete('todos', '1'))!.doc._updatedAt).toBeGreaterThan(doc._updatedAt);
   });
 });

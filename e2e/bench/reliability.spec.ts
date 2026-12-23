@@ -120,6 +120,36 @@ test('remaining tabs keep working and stay live after the first tab closes', asy
   expect(await writer.evaluate(() => (window as any).db.get('todos', 'before'))).not.toBeNull();
 });
 
+test('tabs without SharedWorker do not push the same op twice', async ({ context }) => {
+  const received: string[] = [];
+  await context.route('**/push', async (route) => {
+    const { ops } = route.request().postDataJSON() as { ops: Array<{ opId: string }> };
+    received.push(...ops.map((o) => o.opId));
+    await new Promise((r) => setTimeout(r, 150));
+    await route.fulfill({ json: { applied: ops.map((o) => o.opId) } });
+  });
+  await context.route('**/pull', (route) =>
+    route.fulfill({ json: { changes: [], nextCursor: null } }),
+  );
+  const tabs = [await context.newPage(), await context.newPage(), await context.newPage()];
+  for (const tab of tabs) {
+    await tab.goto(origin);
+    await tab.evaluate(async () => {
+      const lib = await import(/* @vite-ignore */ `${location.origin}/index.js`);
+      (window as any).db = await lib.createDatabase({
+        dbName: 'turns',
+        mode: 'dedicated',
+        schema: { todos: { keyPath: 'id' } },
+        remote: { pushUrl: `${location.origin}/push`, pullUrl: `${location.origin}/pull` },
+      });
+      await (window as any).db.pauseSync();
+    });
+  }
+  await tabs[0]!.evaluate(() => (window as any).db.put('todos', { id: '1' }));
+  await Promise.all(tabs.map((t) => t.evaluate(() => (window as any).db.syncNow())));
+  expect(received).toHaveLength(1);
+});
+
 test('schema upgrade proceeds while an older tab stays open', async ({ context }) => {
   const oldTab = await context.newPage();
   await openDb(oldTab, { dbName: 'upgrade', mode: 'dedicated', schema: todos });

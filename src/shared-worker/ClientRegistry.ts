@@ -1,4 +1,4 @@
-import type { QueryFilter } from '../shared/protocol.js';
+import { matchesFilter, type QueryFilter } from '../shared/protocol.js';
 import type { ChangeEventPayload, WorkerEvent } from '../shared/protocol.js';
 
 export interface ClientSubscription {
@@ -131,12 +131,4 @@ export class ClientRegistry {
     }
     return null;
   }
-}
-
-function matchesFilter(
-  event: ChangeEventPayload,
-  filter: QueryFilter,
-): boolean {
-  if (event.type === 'delete' || !event.doc) return false;
-  return event.doc[filter.field] === filter.value;
 }

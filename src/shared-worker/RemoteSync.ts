@@ -20,6 +20,8 @@ type PushResult = { applied: string[]; conflicts?: Array<{ opId: string; reason:
 const DEFAULT_DEBOUNCE_MS = 300;
 const DEFAULT_BASE_BACKOFF_MS = 1000;
 const DEFAULT_MAX_BACKOFF_MS = 30_000;
+/** A hung request must not block sync for good. */
+const FETCH_TIMEOUT_MS = 60_000;
 
 export class RemoteSync {
   private status: SyncStatus = {
@@ -262,11 +264,12 @@ export class RemoteSync {
     this.rerun = null;
     let succeeded = false;
     try {
-      if (this.syncConfig.kind === 'fetch') {
-        await this.syncWithFetch(this.syncConfig);
-      } else {
-        await this.syncWithDelegate();
-      }
+      const config = this.syncConfig;
+      await this.exclusively(() =>
+        config.kind === 'fetch'
+          ? this.syncWithFetch(config)
+          : this.syncWithDelegate(),
+      );
       this.status.lastSyncAt = Date.now();
       this.status.lastError = null;
       this.failureAttempt = 0;
@@ -282,6 +285,18 @@ export class RemoteSync {
       this.runMissedSync(succeeded);
     }
     return this.getStatus();
+  }
+
+  /**
+   * Without SharedWorker every tab has its own worker over the same queue.
+   * Taking turns keeps them from pushing the same ops at the same time.
+   */
+  private async exclusively(run: () => Promise<void>): Promise<void> {
+    if (typeof navigator === 'undefined' || !navigator.locks) return run();
+    await navigator.locks.request(
+      `worker-sync-db:${this.db.getName()}:sync`,
+      run,
+    );
   }
 
   /** Push writes that arrived mid-sync. After a failure, backoff covers them. */
@@ -318,6 +333,7 @@ export class RemoteSync {
         method: 'POST',
         headers,
         body: JSON.stringify({ ops: pending }),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!pushRes.ok) {
         throw new Error(`Push failed: ${pushRes.status}`);
@@ -341,7 +357,10 @@ export class RemoteSync {
     const pullUrl = cursor
       ? `${config.pullUrl}?cursor=${encodeURIComponent(cursor)}`
       : config.pullUrl;
-    const pullRes = await fetch(pullUrl, { headers: config.headers });
+    const pullRes = await fetch(pullUrl, {
+      headers: config.headers,
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
     if (!pullRes.ok) {
       throw new Error(`Pull failed: ${pullRes.status}`);
     }

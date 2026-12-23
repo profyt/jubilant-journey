@@ -122,4 +122,43 @@ describe('react hooks', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.data[0]?.title).toBe('Live');
   });
+
+  it('useQuery follows changed options and ignores late answers', async () => {
+    const answers: Record<string, (rows: unknown[]) => void> = {};
+    const db = {
+      query: (_c: string, o: { range: { lower: string } }) =>
+        new Promise((resolve) => (answers[o.range.lower] = resolve)),
+      subscribe: () => () => {},
+    } as unknown as DatabaseClient<Schema>;
+    const { result, rerender } = renderHook(
+      ({ s }) => useQuery(db, 'todos', { index: 'byStatus', range: { lower: s, upper: s } }),
+      { initialProps: { s: 'open' } },
+    );
+    rerender({ s: 'done' });
+    await act(async () => answers.done!([{ id: 'done-1' }]));
+    await act(async () => answers.open!([{ id: 'open-1' }]));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.data.map((d) => d.id)).toEqual(['done-1']);
+  });
+
+  it('useQuery applies an inline filter without querying again', async () => {
+    const db = createMockDb([{ id: '1', n: 1 }, { id: '2', n: 2 }, { id: '3', n: 3 }]);
+    const query = vi.spyOn(db, 'query');
+    const { result, rerender } = renderHook(
+      ({ min }) =>
+        useQuery(db, 'todos', {
+          filter: (d) => (d.n as number) >= min,
+          orderBy: { field: 'n', direction: 'desc' },
+          limit: 2,
+        }),
+      { initialProps: { min: 3 } },
+    );
+    await waitFor(() => expect(result.current.data.map((d) => d.id)).toEqual(['3']));
+    rerender({ min: 1 });
+    expect(result.current.data.map((d) => d.id)).toEqual(['3', '2']);
+    const before = result.current.data;
+    rerender({ min: 1 });
+    expect(result.current.data).toBe(before);
+    expect(query).toHaveBeenCalledTimes(1);
+  });
 });
