@@ -71,7 +71,7 @@ test('marketing: throughput & latency vs Dexie + cross-tab story', async ({
   expect(wsdLat.putP50Ms).toBeGreaterThan(0);
   expect(dexieLat.putP50Ms).toBeGreaterThan(0);
 
-  // Cross-tab fan-out (product story) — Dexie has no equivalent path.
+  // Cross-tab fan-out, worker-sync-db only. Dexie liveQuery also crosses tabs; not measured here.
   const context = await browser.newContext();
   const writer = await context.newPage();
   await writer.goto(`${baseURL}/marketing-bench.html`);
@@ -123,13 +123,13 @@ test('marketing: throughput & latency vs Dexie + cross-tab story', async ({
     },
     methodology: {
       summary:
-        'Same Chromium process family, same document shape {id,title,kind}, sequential awaited put/get, one equality index query. worker-sync-db uses createDatabase mode=shared (SharedWorker → IndexedDB). Dexie uses main-thread IndexedDB (no worker, no multi-tab fan-out).',
+        'Same Chromium process family, same document shape {id,title,kind}, sequential awaited put/get, one equality index query. worker-sync-db uses createDatabase mode=shared (SharedWorker → IndexedDB). Dexie uses main-thread IndexedDB (no worker); its cross-tab liveQuery path was not measured.',
       comparable: [
         'Single-tab CRUD throughput and latency on IndexedDB-backed stores',
         'Same N, same field shapes, same Chromium',
       ],
       notComparable: [
-        'Multi-tab live subscribe (Dexie baseline has no SharedWorker path here)',
+        'Cross-tab live updates (measured for worker-sync-db only; Dexie liveQuery not measured)',
         'Remote sync / queue (not measured in this marketing suite)',
         'Across machines or CI vs laptop without re-running both sides together',
       ],

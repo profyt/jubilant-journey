@@ -8,7 +8,7 @@
 
 **Fix:**
 
-- Prefer additive schema changes; ship them so all tabs reload onto the new schema.
+- Prefer additive schema changes; tabs on the old and new schema can run side by side until they reload.
 - For breaking changes (`keyPath` / index path), use a new `dbName` (or wipe IndexedDB) and document the migration for users.
 - Use `describeSchemaChange(previous, next)` to check compatibility in tooling.
 - Full checklist: [migrations.md](migrations.md).
@@ -18,14 +18,14 @@
 
 **Checklist:**
 
-1. Using `mode: 'shared'` or `'auto'` (not `dedicated`).
+1. `db.getCrossTabTransport()` is not `'none'` (set by `crossTabFallback: 'none'` in dedicated mode).
 2. Second tab called `db.subscribe('collection', listener)`.
 3. Same `dbName` and origin.
-4. SharedWorker still running (DevTools → Application → Shared workers).
+4. In shared mode, the SharedWorker is still running (DevTools → Application → Shared workers).
 
-## `SharedWorker is not supported` (Safari / WebViews)
+## `SharedWorker is not supported` (older Android Chrome / WebViews)
 
-Some WebViews and Safari environments lack SharedWorker. With `mode: 'auto'`, the client falls back to a **dedicated** worker.
+Safari has SharedWorker since 16.0 (macOS and iOS). Older Chrome for Android versions and some WebViews lack it. With `mode: 'auto'`, the client falls back to a **dedicated** worker per tab.
 
 ```typescript
 const db = await createDatabase({
@@ -41,11 +41,11 @@ db.getCrossTabTransport(); // 'shared-worker' | 'broadcast-channel' | 'none'
 
 | Transport | Meaning |
 |-----------|---------|
-| `shared-worker` | True multi-tab fan-out via SharedWorker |
-| `broadcast-channel` | Dedicated worker + `BroadcastChannel` change relay (Safari-friendly) |
+| `shared-worker` | One SharedWorker sends changes to every subscribed tab |
+| `broadcast-channel` | Dedicated worker + `BroadcastChannel` change relay between tabs |
 | `none` | No cross-tab live updates (`crossTabFallback: 'none'`) |
 
-Sync **leadership** still lives in the worker process — BroadcastChannel only relays `subscribe` change events, not a shared sync queue across tabs.
+In the fallback, BroadcastChannel relays only `subscribe` change events. Each tab has its own sync runner, and a Web Lock serializes sync runs across tabs.
 
 ## `Port closed` or worker failed to load
 

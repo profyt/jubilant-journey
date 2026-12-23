@@ -31,5 +31,13 @@ export default defineConfig([
     // static hosts (GitHub Pages). Bare `import 'idb'` cannot resolve in-browser.
     noExternal: ['idb'],
   },
+  {
+    ...shared,
+    entry: {
+      'conformance/index': 'src/conformance/index.ts',
+      'conformance/cli': 'src/conformance/cli.ts',
+    },
+    dts: { entry: { 'conformance/index': 'src/conformance/index.ts' } },
+  },
 ]);
 

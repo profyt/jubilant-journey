@@ -17,7 +17,7 @@ Use a temp id in `put` so the UI can render immediately. If your backend returns
 
 ## `withOptimisticPut`
 
-Local `put` → your async work → on failure, best-effort soft-delete of that row:
+Local `put` → your async work → on failure, best-effort rollback: an update restores the previous document, a create is soft-deleted. If the row was edited again meanwhile, it is left alone.
 
 ```typescript
 import { createTempId, withOptimisticPut } from 'worker-sync-db';
@@ -39,6 +39,6 @@ await withOptimisticPut(
 
 ### Limits
 
-- Rollback is a soft-delete; if sync is configured, both put and delete may enqueue — prefer calling this **before** enabling remote sync for that flow, or accept LWW queue ops.
+- Rollback is another local write; if sync is configured, both the put and the rollback may enqueue — prefer calling this **before** enabling remote sync for that flow, or accept LWW queue ops.
 - Does not wrap `syncNow` / push failures automatically; bind to your own network call.
 - Not a general transaction across UI + remote — for multi-collection atomic local writes see `batch()`.

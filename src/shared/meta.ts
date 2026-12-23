@@ -17,12 +17,20 @@ export function stripMeta<T extends Record<string, unknown>>(
   return result as Omit<T, keyof DocumentMeta>;
 }
 
+/**
+ * An edit is always newer than the version it was based on, even when this
+ * device's clock runs behind the one that wrote that version.
+ */
+function nextUpdatedAt(existing?: DocumentMeta | null): number {
+  return Math.max(Date.now(), (existing?._updatedAt ?? 0) + 1);
+}
+
 export function withMeta(
   id: string,
   payload: Record<string, unknown>,
   existing?: DocumentMeta | null,
 ): DocumentMeta & Record<string, unknown> {
-  const now = Date.now();
+  const now = nextUpdatedAt(existing);
   const version = existing ? existing._version + 1 : 1;
   const { id: _ignored, _version, _updatedAt, _deleted, ...rest } = payload;
   void _ignored;
@@ -44,6 +52,6 @@ export function withSoftDelete(
     ...doc,
     _deleted: true,
     _version: doc._version + 1,
-    _updatedAt: Date.now(),
+    _updatedAt: nextUpdatedAt(doc),
   };
 }

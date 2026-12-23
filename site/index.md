@@ -4,7 +4,7 @@ title: Documentation
 hero:
   name: worker-sync-db
   text: Offline-first IndexedDB for web apps
-  tagline: Live multi-tab updates and sync to your own API — TypeScript core, optional React hooks.
+  tagline: Keeps browser data in sync with your own API — durable queue, retries, one sync runner for all tabs.
   actions:
     - theme: brand
       text: Get started
@@ -18,10 +18,10 @@ hero:
 features:
   - title: Local-first storage
     details: Typed collections in IndexedDB with CRUD, indexes, and soft deletes — works offline by default.
-  - title: Multi-tab live sync
-    details: One SharedWorker per app name broadcasts changes to every subscribed tab. Dedicated-worker fallback when needed.
+  - title: One sync runner for all tabs
+    details: One SharedWorker per app name runs sync and sends changes to every subscribed tab. Without SharedWorker, tabs use dedicated workers and BroadcastChannel.
   - title: Bring-your-own backend
-    details: Optional push/pull adapters or simple REST URLs. No proprietary sync SaaS required.
+    details: Push/pull adapters or simple REST URLs, with an ordered queue, retries and cursor pulls. No sync SaaS required.
   - title: React when you want it
     details: Optional worker-sync-db/react hooks — useQuery, useSubscribe, useSyncStatus — peer React 18+.
 ---

@@ -103,6 +103,22 @@ export function schemasEqual(
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** Union of two compatible schemas (collections and their indexes). */
+export function mergeSchemas(
+  a: CollectionSchema,
+  b: CollectionSchema,
+): CollectionSchema {
+  const merged: CollectionSchema = { ...a };
+  for (const [name, def] of Object.entries(b)) {
+    const indexes = { ...a[name]?.indexes, ...def.indexes };
+    merged[name] = {
+      ...def,
+      ...(Object.keys(indexes).length > 0 ? { indexes } : {}),
+    };
+  }
+  return merged;
+}
+
 export type SchemaChangeKind = 'identical' | 'compatible' | 'incompatible';
 
 export interface SchemaChangeResult {
@@ -127,7 +143,7 @@ export function describeSchemaChange(
   for (const [name, prevDef] of Object.entries(previous)) {
     const nextDef = next[name];
     if (!nextDef) {
-      continue; // collection removed — allowed (upgrade deletes store)
+      continue; // collection removed — allowed (stored data is kept)
     }
     if (prevDef.keyPath !== nextDef.keyPath) {
       return {
@@ -149,10 +165,11 @@ export function describeSchemaChange(
 
   return {
     kind: 'compatible',
-    detail: 'Additive or removable schema change (new stores/indexes or dropped stores)',
+    detail: 'Additive or removable schema change (new stores/indexes or removed collections)',
   };
 }
 
+/** Schema fingerprint. Not the IndexedDB version, which only ever grows. */
 export function computeSchemaVersion(schema: CollectionSchema): number {
   const stores = Object.entries(schema).sort(([a], [b]) => a.localeCompare(b));
   let version = 1;

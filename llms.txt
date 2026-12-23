@@ -1,22 +1,26 @@
 # worker-sync-db
 
-> Offline-first IndexedDB for browser SPAs: SharedWorker multi-tab live updates and bring-your-own (BYO) sync to your API. TypeScript core; optional React hooks. Not a sync SaaS.
+> Small MIT library that keeps IndexedDB in sync with your own API (BYO push/pull): durable ordered queue, retries, cursor pulls, one sync runner for all tabs. TypeScript core; optional React hooks. Not a sync SaaS.
 
 npm: `worker-sync-db` · MIT · browser-only (needs `window`)
 
 ## When to use
 
 - Web app must work offline and catch up when online
-- Multiple tabs should show the same data without custom BroadcastChannel glue
-- You want IndexedDB + TypeScript and **your** push/pull backend (not Dexie Cloud / Firebase lock-in)
+- You want IndexedDB + TypeScript and **your** push/pull backend rather than hosted sync
+- Several open tabs should share one sync queue and show the same data
 - Optional React live queries (`worker-sync-db/react`)
 
 ## When not to use
 
 - Server-side / Node storage (this is browser IndexedDB only)
 - You need CRDTs or complex conflict resolution (v1 is last-write-wins on timestamps)
-- Single-tab CRUD with no multi-tab or BYO sync needs — Dexie or raw `idb` may be simpler
-- Safari-first multi-tab sync (SharedWorker missing; `mode: 'auto'` falls back to dedicated, no cross-tab)
+- Local storage with no sync to your own API — use Dexie or raw `idb`. Dexie `liveQuery` also updates across tabs (since 3.2)
+- You need rich queries or a mature plugin ecosystem — use Dexie
+
+## Browser support
+
+SharedWorker: Chromium, Firefox, Safari 16+. Older Chrome for Android versions and some WebViews lack it → dedicated worker per tab; default `crossTabFallback: 'auto'` relays live changes over BroadcastChannel, and a Web Lock keeps sync runs from overlapping across tabs.
 
 ## Install
 
@@ -67,6 +71,9 @@ db.subscribe('todos', (e) => {
 
 | Need | Prefer |
 |------|--------|
-| Single-tab IndexedDB CRUD, mature ecosystem | Dexie |
-| SharedWorker multi-tab live fan-out + optional BYO sync queue | worker-sync-db |
+| Local IndexedDB (one or several tabs), rich queries, mature ecosystem | Dexie |
+| Sync queue to your own API, one runner for all tabs | worker-sync-db |
+| Live updates across tabs | Both |
 | Hosted sync cloud | Dexie Cloud / Firebase / etc. (not this lib) |
+
+Other alternatives: RxDB (SharedWorker storage is a paid plugin), TanStack DB with offline transactions.

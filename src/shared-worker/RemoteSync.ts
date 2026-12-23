@@ -1,25 +1,45 @@
-import { dbError } from '../shared/errors.js';
 import type {
-  SyncDelegateResponse,
   SyncConfig,
+  SyncDelegateRequest,
+  SyncDelegateResponse,
 } from '../shared/protocol.js';
 import type {
   Conflict,
-  FetchSyncConfig,
   PendingOp,
+  PullResult,
+  PushResult,
   RemoteChange,
-  SyncSchedulerOptions,
+  SyncOptions,
   SyncStatus,
 } from '../sync/RemoteSyncAdapter.js';
 import type { ClientRegistry } from './ClientRegistry.js';
 import type { DbEngine } from './DbEngine.js';
+import { RemoteEvents } from './RemoteEvents.js';
 
-type PullResult = { changes: RemoteChange[]; nextCursor: string | null };
-type PushResult = { applied: string[]; conflicts?: Array<{ opId: string; reason: string }> };
+type FetchConfig = Extract<SyncConfig, { kind: 'fetch' }>;
+
+interface Transport {
+  push(ops: PendingOp[]): Promise<PushResult>;
+  pull(cursor: string | null): Promise<PullResult>;
+}
+
+/** Ops for one document that are pushed as one: the latest stands for all. */
+type OpGroup = PendingOp[];
+
+type DelegateResult<K extends SyncDelegateResponse['kind']> = Extract<
+  SyncDelegateResponse,
+  { kind: K }
+>;
 
 const DEFAULT_DEBOUNCE_MS = 300;
 const DEFAULT_BASE_BACKOFF_MS = 1000;
 const DEFAULT_MAX_BACKOFF_MS = 30_000;
+/** A hung request must not block sync for good. */
+const FETCH_TIMEOUT_MS = 60_000;
+const DEFAULT_PUSH_BATCH_SIZE = 100;
+const PURGE_INTERVAL_MS = 3_600_000;
+/** Give up on a document that keeps changing while its conflict is resolved. */
+const MAX_RESOLVE_ATTEMPTS = 5;
 
 export class RemoteSync {
   private status: SyncStatus = {
@@ -34,10 +54,19 @@ export class RemoteSync {
 
   private syncConfig: SyncConfig | null = null;
   private syncing = false;
+  /** A sync was requested while one was running. */
+  private rerun: { force: boolean; remoteChanged: boolean } | null = null;
+  private resolvesConflicts = false;
+  private events: RemoteEvents | null = null;
+  private pushBatchSize = DEFAULT_PUSH_BATCH_SIZE;
+  private coalesce = true;
+  private tombstoneTtlMs: number | null = null;
+  private lastPurgeAt = 0;
   private onConflict?: (conflict: Conflict) => void;
   private readonly delegateWaiters = new Map<
     string,
     {
+      clientId: string;
       resolve: (value: SyncDelegateResponse) => void;
       reject: (error: Error) => void;
       timer: ReturnType<typeof setTimeout>;
@@ -53,11 +82,21 @@ export class RemoteSync {
   constructor(
     private readonly db: DbEngine,
     private readonly registry: ClientRegistry,
-    scheduler: SyncSchedulerOptions = {},
+    options: SyncOptions = {},
   ) {
-    this.debounceMs = scheduler.debounceMs ?? DEFAULT_DEBOUNCE_MS;
-    this.baseBackoffMs = scheduler.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS;
-    this.maxBackoffMs = scheduler.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
+    this.debounceMs = DEFAULT_DEBOUNCE_MS;
+    this.baseBackoffMs = DEFAULT_BASE_BACKOFF_MS;
+    this.maxBackoffMs = DEFAULT_MAX_BACKOFF_MS;
+    this.setSchedulerOptions(options);
+
+    registry.setLeaderListener((next, previous) => {
+      for (const [id, active] of [
+        [previous, false],
+        [next, true],
+      ] as const) {
+        if (id) registry.sendToClient(id, { kind: 'sync:live', active });
+      }
+    });
 
     if (typeof self !== 'undefined' && 'addEventListener' in self) {
       self.addEventListener('online', () => {
@@ -74,7 +113,7 @@ export class RemoteSync {
     }
   }
 
-  setSchedulerOptions(options: SyncSchedulerOptions): void {
+  setSchedulerOptions(options: SyncOptions): void {
     if (options.debounceMs !== undefined) this.debounceMs = options.debounceMs;
     if (options.baseBackoffMs !== undefined) {
       this.baseBackoffMs = options.baseBackoffMs;
@@ -82,10 +121,35 @@ export class RemoteSync {
     if (options.maxBackoffMs !== undefined) {
       this.maxBackoffMs = options.maxBackoffMs;
     }
+    if (options.pushBatchSize !== undefined) {
+      this.pushBatchSize = Math.max(1, Math.floor(options.pushBatchSize));
+    }
+    if (options.coalesce !== undefined) this.coalesce = options.coalesce;
+    if (options.tombstoneTtlMs !== undefined) {
+      this.tombstoneTtlMs = options.tombstoneTtlMs;
+    }
+  }
+
+  setResolvesConflicts(value: boolean): void {
+    this.resolvesConflicts = value;
   }
 
   setConfig(config: SyncConfig | null): void {
+    const eventsChanged =
+      eventsKey(this.syncConfig) !== eventsKey(config);
     this.syncConfig = config;
+    if (!eventsChanged) return;
+    this.events?.stop();
+    this.events =
+      config?.kind === 'fetch' && config.eventsUrl
+        ? new RemoteEvents({
+            url: config.eventsUrl,
+            lockName: `worker-sync-db:${this.db.getName()}:events`,
+            getHeaders: (unauthorized) =>
+              this.requestHeaders(config, unauthorized),
+            onChange: () => this.remoteChanged(),
+          })
+        : null;
   }
 
   hasConfig(): boolean {
@@ -150,7 +214,21 @@ export class RemoteSync {
     if (!waiter) return;
     clearTimeout(waiter.timer);
     this.delegateWaiters.delete(msg.requestId);
+    if (msg.kind === 'sync:error') {
+      waiter.reject(new Error(msg.message));
+      return;
+    }
     waiter.resolve(msg);
+  }
+
+  /** Fail requests sent to a closed tab now instead of waiting for a timeout. */
+  handleClientGone(clientId: string): void {
+    for (const [requestId, waiter] of this.delegateWaiters) {
+      if (waiter.clientId !== clientId) continue;
+      clearTimeout(waiter.timer);
+      this.delegateWaiters.delete(requestId);
+      waiter.reject(new Error('Sync leader disconnected'));
+    }
   }
 
   /**
@@ -162,6 +240,23 @@ export class RemoteSync {
     }
     const wait = options?.debounceMs ?? this.debounceMs;
     this.armTimer(wait);
+  }
+
+  /** The server has news: sync soon, also when a sync is already running. */
+  remoteChanged(): void {
+    if (this.syncing) {
+      this.rerun = { force: this.rerun?.force ?? false, remoteChanged: true };
+      return;
+    }
+    this.scheduleSync();
+  }
+
+  /** Remove old synced tombstones, at most once an hour. */
+  async purgeTombstones(): Promise<void> {
+    if (this.tombstoneTtlMs === null) return;
+    if (Date.now() - this.lastPurgeAt < PURGE_INTERVAL_MS) return;
+    this.lastPurgeAt = Date.now();
+    await this.db.purgeDeleted(this.tombstoneTtlMs);
   }
 
   /** Suspend automatic sync (debounce / backoff). Explicit `syncNow()` still runs. */
@@ -185,6 +280,8 @@ export class RemoteSync {
   /** Cancel pending debounce / backoff timers (tests / teardown). */
   dispose(): void {
     this.clearSchedule();
+    this.events?.stop();
+    this.events = null;
     for (const waiter of this.delegateWaiters.values()) {
       clearTimeout(waiter.timer);
       waiter.reject(new Error('RemoteSync disposed'));
@@ -200,7 +297,7 @@ export class RemoteSync {
     return this.runSync({ force: true });
   }
 
-  private armTimer(delayMs: number): void {
+  private armTimer(delayMs: number, force = false): void {
     if (this.scheduleTimer !== null) {
       clearTimeout(this.scheduleTimer);
       this.scheduleTimer = null;
@@ -211,7 +308,7 @@ export class RemoteSync {
     this.scheduleTimer = setTimeout(() => {
       this.scheduleTimer = null;
       this.status.nextSyncAt = null;
-      void this.runSync({ force: false });
+      void this.runSync({ force });
     }, delayMs);
   }
 
@@ -230,6 +327,10 @@ export class RemoteSync {
 
   private async runSync(options: { force: boolean }): Promise<SyncStatus> {
     if (this.syncing) {
+      this.rerun = {
+        force: options.force || Boolean(this.rerun?.force),
+        remoteChanged: Boolean(this.rerun?.remoteChanged),
+      };
       return this.getStatus();
     }
     if (!this.syncConfig) {
@@ -241,15 +342,23 @@ export class RemoteSync {
     }
 
     this.syncing = true;
+    this.rerun = null;
+    let succeeded = false;
     try {
-      if (this.syncConfig.kind === 'fetch') {
-        await this.syncWithFetch(this.syncConfig);
-      } else {
-        await this.syncWithDelegate();
-      }
+      const config = this.syncConfig;
+      const transport =
+        config.kind === 'fetch'
+          ? this.fetchTransport(config)
+          : this.delegateTransport();
+      await this.exclusively(async () => {
+        await this.pushPending(transport);
+        await this.pullChanges(transport);
+      });
+      await this.purgeTombstones();
       this.status.lastSyncAt = Date.now();
       this.status.lastError = null;
       this.failureAttempt = 0;
+      succeeded = true;
     } catch (err) {
       this.status.lastError =
         err instanceof Error ? err.message : 'Sync failed';
@@ -258,8 +367,32 @@ export class RemoteSync {
     } finally {
       this.syncing = false;
       await this.refreshPendingCount();
+      this.runMissedSync(succeeded);
     }
     return this.getStatus();
+  }
+
+  /**
+   * Without SharedWorker every tab has its own worker over the same queue.
+   * Taking turns keeps them from pushing the same ops at the same time.
+   */
+  private async exclusively(run: () => Promise<void>): Promise<void> {
+    if (typeof navigator === 'undefined' || !navigator.locks) return run();
+    await navigator.locks.request(
+      `worker-sync-db:${this.db.getName()}:sync`,
+      run,
+    );
+  }
+
+  /** Push writes that arrived mid-sync. After a failure, backoff covers them. */
+  private runMissedSync(succeeded: boolean): void {
+    const missed = this.rerun;
+    this.rerun = null;
+    if (!missed || !succeeded) return;
+    const hasWrites = this.status.pending > this.status.failed;
+    if (!hasWrites && !missed.remoteChanged) return;
+    if (!missed.force && (this.status.paused || !this.status.online)) return;
+    this.armTimer(0, missed.force);
   }
 
   private scheduleBackoff(): void {
@@ -274,76 +407,121 @@ export class RemoteSync {
     this.armTimer(exp + jitter);
   }
 
-  private async syncWithFetch(config: FetchSyncConfig): Promise<void> {
-    const pending = await this.db.getPendingOps();
-    if (pending.length > 0) {
-      const headers = {
-        'Content-Type': 'application/json',
-        ...config.headers,
-      };
-      const pushRes = await fetch(config.pushUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ ops: pending }),
-      });
-      if (!pushRes.ok) {
-        throw new Error(`Push failed: ${pushRes.status}`);
-      }
-      const pushBody = (await pushRes.json()) as PushResult;
-      const conflicts = pushBody.conflicts ?? [];
-      if (conflicts.length > 0) {
-        await this.db.markPendingOpsFailed(conflicts);
-        for (const conflict of conflicts) {
-          this.emitConflict({
-            kind: 'push',
-            opId: conflict.opId,
-            reason: conflict.reason,
-          });
-        }
-      }
-      await this.db.removePendingOps(pushBody.applied);
-    }
+  private async pushPending(transport: Transport): Promise<void> {
+    const groups = groupOps(await this.db.getPendingOps(), this.coalesce);
+    for (let i = 0; i < groups.length; i += this.pushBatchSize) {
+      const batch = groups.slice(i, i + this.pushBatchSize);
+      const opIdsBySentId = new Map(
+        batch.map((group) => [
+          group.at(-1)!.opId,
+          group.map((op) => op.opId),
+        ]),
+      );
+      const result = await transport.push(batch.map((group) => group.at(-1)!));
 
-    const cursor = await this.db.getCursor();
-    const pullUrl = cursor
-      ? `${config.pullUrl}?cursor=${encodeURIComponent(cursor)}`
-      : config.pullUrl;
-    const pullRes = await fetch(pullUrl, { headers: config.headers });
-    if (!pullRes.ok) {
-      throw new Error(`Pull failed: ${pullRes.status}`);
+      const conflicts = result.conflicts ?? [];
+      await this.db.markPendingOpsFailed(
+        conflicts.flatMap(({ opId, reason }) =>
+          (opIdsBySentId.get(opId) ?? [opId]).map((id) => ({
+            opId: id,
+            reason,
+          })),
+        ),
+      );
+      for (const { opId, reason } of conflicts) {
+        this.emitConflict({ kind: 'push', opId, reason });
+      }
+      await this.db.removePendingOps(
+        result.applied.flatMap((opId) => opIdsBySentId.get(opId) ?? [opId]),
+      );
     }
-    const pullBody = (await pullRes.json()) as PullResult;
-    await this.applyAndBroadcast(pullBody.changes);
-    await this.db.setCursor(pullBody.nextCursor);
   }
 
-  private async syncWithDelegate(): Promise<void> {
-    const leader = this.registry.getSyncLeader();
-    if (!leader) {
-      return;
-    }
-
-    const pending = await this.db.getPendingOps();
-    if (pending.length > 0) {
-      const pushResult = await this.delegatePush(leader.clientId, pending);
-      const conflicts = pushResult.conflicts ?? [];
-      if (conflicts.length > 0) {
-        await this.db.markPendingOpsFailed(conflicts);
-        for (const conflict of conflicts) {
-          this.emitConflict({
-            kind: 'push',
-            opId: conflict.opId,
-            reason: conflict.reason,
-          });
-        }
+  private async pullChanges(transport: Transport): Promise<void> {
+    let cursor = await this.db.getCursor();
+    for (;;) {
+      const page = await transport.pull(cursor);
+      await this.applyAndBroadcast(page.changes);
+      // Saved per page: an interrupted first sync continues where it stopped.
+      await this.db.setCursor(page.nextCursor);
+      if (!page.hasMore) return;
+      if (page.nextCursor === null || page.nextCursor === cursor) {
+        throw new Error('Pull returned hasMore without a new nextCursor');
       }
-      await this.db.removePendingOps(pushResult.applied);
+      cursor = page.nextCursor;
     }
+  }
 
-    const cursor = await this.db.getCursor();
-    const pullResult = await this.delegatePull(leader.clientId, cursor);
-    await this.applyAndBroadcast(pullResult.changes);
-    await this.db.setCursor(pullResult.nextCursor);
+  private fetchTransport(config: FetchConfig): Transport {
+    return {
+      push: async (ops) => {
+        const response = await this.fetchWithHeaders(config, config.pushUrl, {
+          method: 'POST',
+          body: JSON.stringify({ ops }),
+        });
+        if (!response.ok) throw new Error(`Push failed: ${response.status}`);
+        return (await response.json()) as PushResult;
+      },
+      pull: async (cursor) => {
+        const separator = config.pullUrl.includes('?') ? '&' : '?';
+        const url = cursor
+          ? `${config.pullUrl}${separator}cursor=${encodeURIComponent(cursor)}`
+          : config.pullUrl;
+        const response = await this.fetchWithHeaders(config, url, {});
+        if (!response.ok) throw new Error(`Pull failed: ${response.status}`);
+        return (await response.json()) as PullResult;
+      },
+    };
+  }
+
+  private async fetchWithHeaders(
+    config: FetchConfig,
+    url: string,
+    init: { method?: string; body?: string },
+  ): Promise<Response> {
+    const send = async (unauthorized: boolean) =>
+      fetch(url, {
+        ...init,
+        headers: {
+          ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(await this.requestHeaders(config, unauthorized)),
+        },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+    const response = await send(false);
+    return response.status === 401 && config.dynamicHeaders
+      ? send(true)
+      : response;
+  }
+
+  private async requestHeaders(
+    config: FetchConfig,
+    unauthorized: boolean,
+  ): Promise<Record<string, string>> {
+    if (!config.dynamicHeaders) return { ...config.headers };
+    const { headers } = await this.askLeader('sync:headers:result', {
+      kind: 'sync:headers',
+      requestId: crypto.randomUUID(),
+      unauthorized,
+    });
+    return { ...config.headers, ...headers };
+  }
+
+  private delegateTransport(): Transport {
+    return {
+      push: (ops) =>
+        this.askLeader('sync:push:result', {
+          kind: 'sync:push',
+          requestId: crypto.randomUUID(),
+          ops,
+        }),
+      pull: (cursor) =>
+        this.askLeader('sync:pull:result', {
+          kind: 'sync:pull',
+          requestId: crypto.randomUUID(),
+          cursor,
+        }),
+    };
   }
 
   private emitConflict(conflict: Conflict): void {
@@ -356,7 +534,52 @@ export class RemoteSync {
 
   private async applyAndBroadcast(changes: RemoteChange[]): Promise<void> {
     for (const change of changes) {
-      const { doc, applied, lww } = await this.db.applyRemoteChange(change);
+      const doc = await this.mergeChange(change);
+      if (!doc) continue;
+      const isDelete = Boolean(doc._deleted);
+      this.registry.broadcastChange({
+        collection: change.collection,
+        type: isDelete ? 'delete' : 'put',
+        doc: isDelete ? null : doc,
+        id: doc.id,
+      });
+    }
+  }
+
+  /** Returns the document if its local copy changed. */
+  private async mergeChange(
+    change: RemoteChange,
+  ): Promise<RemoteChange['doc'] | null> {
+    for (let attempt = 0; attempt < MAX_RESOLVE_ATTEMPTS; attempt++) {
+      const { doc, applied, lww, conflict } = await this.db.applyRemoteChange(
+        change,
+        this.resolvesConflicts ? 'ask' : 'lww',
+      );
+      if (conflict) {
+        const { resolution } = await this.askLeader('sync:resolve:result', {
+          kind: 'sync:resolve',
+          requestId: crypto.randomUUID(),
+          conflict: {
+            collection: change.collection,
+            id: change.doc.id,
+            local: conflict,
+            remote: { ...change.doc, _deleted: change.kind === 'delete' },
+          },
+        });
+        const settled = await this.db.settleConflict(
+          change,
+          conflict,
+          resolution,
+        );
+        if (!settled) continue; // edited meanwhile: look again
+        if (resolution !== 'remote') {
+          this.rerun = {
+            force: this.rerun?.force ?? false,
+            remoteChanged: true,
+          };
+        }
+        return settled;
+      }
       if (lww) {
         this.emitConflict({
           kind: 'lww',
@@ -371,74 +594,36 @@ export class RemoteSync {
               : 'remote document applied over local (last-write-wins)',
         });
       }
-      if (!applied) continue;
-      const isDelete = change.kind === 'delete' || Boolean(doc._deleted);
-      this.registry.broadcastChange({
-        collection: change.collection,
-        type: isDelete ? 'delete' : 'put',
-        doc: isDelete ? null : doc,
-        id: doc.id,
-      });
+      return applied ? doc : null;
     }
+    throw new Error(
+      `Document ${change.collection}/${change.doc.id} kept changing during conflict resolution`,
+    );
   }
 
-  private delegatePull(
-    leaderClientId: string,
-    cursor: string | null,
-  ): Promise<PullResult> {
-    const requestId = crypto.randomUUID();
-    return this.sendDelegate<PullResult>(leaderClientId, {
-      kind: 'sync:pull',
-      requestId,
-      cursor,
-    }, (msg) => {
-      if (msg.kind === 'sync:pull:result') {
-        return { changes: msg.changes, nextCursor: msg.nextCursor };
-      }
-      throw new Error('Unexpected delegate response');
-    });
-  }
-
-  private delegatePush(
-    leaderClientId: string,
-    ops: PendingOp[],
-  ): Promise<PushResult> {
-    const requestId = crypto.randomUUID();
-    return this.sendDelegate<PushResult>(leaderClientId, {
-      kind: 'sync:push',
-      requestId,
-      ops,
-    }, (msg) => {
-      if (msg.kind === 'sync:push:result') {
-        return { applied: msg.applied, conflicts: msg.conflicts };
-      }
-      throw new Error('Unexpected delegate response');
-    });
-  }
-
-  private sendDelegate<T>(
-    leaderClientId: string,
-    request: import('../shared/protocol.js').SyncDelegateRequest,
-    parse: (msg: SyncDelegateResponse) => T,
-  ): Promise<T> {
-    const leader = this.registry.get(leaderClientId);
+  /** Run something that needs app code: the leader tab does it. */
+  private askLeader<K extends SyncDelegateResponse['kind']>(
+    expected: K,
+    request: SyncDelegateRequest,
+  ): Promise<DelegateResult<K>> {
+    const leader = this.registry.getSyncLeader();
     if (!leader) {
-      return Promise.reject(dbError('NotConnected', 'Sync leader disconnected'));
+      return Promise.reject(new Error('No open tab can run the sync handlers'));
     }
+    const { clientId } = leader;
 
-    return new Promise<T>((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.delegateWaiters.delete(request.requestId);
+        this.registry.rotateSyncLeader(clientId);
         reject(new Error('Sync delegate timeout'));
       }, 30_000);
 
       this.delegateWaiters.set(request.requestId, {
+        clientId,
         resolve: (msg) => {
-          try {
-            resolve(parse(msg));
-          } catch (err) {
-            reject(err instanceof Error ? err : new Error(String(err)));
-          }
+          if (msg.kind === expected) resolve(msg as DelegateResult<K>);
+          else reject(new Error('Unexpected delegate response'));
         },
         reject,
         timer,
@@ -447,4 +632,23 @@ export class RemoteSync {
       leader.port.postMessage(request);
     });
   }
+}
+
+function eventsKey(config: SyncConfig | null): string {
+  return config?.kind === 'fetch' && config.eventsUrl
+    ? JSON.stringify([config.eventsUrl, config.headers, config.dynamicHeaders])
+    : '';
+}
+
+/** Groups keep the position of their first op, so creations stay in order. */
+function groupOps(ops: PendingOp[], coalesce: boolean): OpGroup[] {
+  if (!coalesce) return ops.map((op) => [op]);
+  const groups = new Map<string, OpGroup>();
+  for (const op of ops) {
+    const key = JSON.stringify([op.collection, op.doc.id]);
+    const group = groups.get(key);
+    if (group) group.push(op);
+    else groups.set(key, [op]);
+  }
+  return [...groups.values()];
 }

@@ -41,16 +41,14 @@ describe('perf: sync queue under load (mock remote)', () => {
     const pending = await engine.getPendingOps();
     expect(pending).toHaveLength(LOAD_N);
 
-    const appliedIds = pending.map((op) => op.opId);
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ applied: appliedIds }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
+    const fetchMock = vi.fn(async (url: string, init: { body?: string }) => ({
+      ok: true,
+      json: async () => {
+        if (url === '/api/push') {
+          const { ops } = JSON.parse(init.body!) as { ops: Array<{ opId: string }> };
+          return { applied: ops.map((op) => op.opId) };
+        }
+        return {
           changes: Array.from({ length: 20 }, (_, i) => ({
             collection: 'items',
             kind: 'put' as const,
@@ -62,8 +60,9 @@ describe('perf: sync queue under load (mock remote)', () => {
             },
           })),
           nextCursor: 'cursor-load',
-        }),
-      });
+        };
+      },
+    }));
     vi.stubGlobal('fetch', fetchMock);
 
     const port = { postMessage: vi.fn() } as unknown as MessagePort;

@@ -113,9 +113,11 @@ const db = await createDatabase({
 });
 ```
 
+Each tab then runs its own worker. Live changes still reach other tabs over `BroadcastChannel` unless you set `crossTabFallback: 'none'`.
+
 ## Checklist
 
 - [ ] `sharedWorker` URL passed to `createDatabase`
 - [ ] `dedicatedWorker` URL passed when using `mode: 'auto'`
 - [ ] Library built (`npm run build` in package) before consuming `file:` link
-- [ ] Same `dbName` and `schema` in all tabs
+- [ ] Same `dbName` in all tabs; schema changes under it are additive

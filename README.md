@@ -5,20 +5,15 @@
 [![CI](https://github.com/profyt/jubilant-journey/actions/workflows/ci.yml/badge.svg)](https://github.com/profyt/jubilant-journey/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-> **Suggested GitHub About (paste in repo Settings → General):**  
-> Offline-first IndexedDB for web apps — multi-tab live updates and bring-your-own sync.
-
-> **Suggested GitHub Topics:** `indexeddb` · `offline-first` · `sharedworker` · `local-first` · `typescript` · `react` · `pwa` · `sync` · `multi-tab`
-
-**worker-sync-db** helps you build **offline-first SPAs** without a proprietary sync SaaS: data lives in the browser, updates instantly in the UI, stays consistent when the user opens several tabs, and syncs to **your backend** when you wire up push/pull.
+**worker-sync-db** is a small MIT library that keeps IndexedDB in sync with **your own API**, without a sync SaaS. Writes land locally first and go into a durable, ordered queue; the library pushes them with retries, pulls remote changes by cursor, and runs one sync loop for all open tabs.
 
 **[Documentation](https://profyt.github.io/jubilant-journey/docs/)** · **[Live demo](https://profyt.github.io/jubilant-journey/)** · **[REST starter](https://profyt.github.io/jubilant-journey/starter/)** · [Repo guides](#documentation) · [When vs Dexie](https://profyt.github.io/jubilant-journey/docs/guide/when-to-use)
 
 ## Who it's for
 
 - Teams shipping a **web app** (React or vanilla) that must work **offline** and catch up when online
-- Apps where **multiple tabs** should show the same data without custom `BroadcastChannel` glue
-- Developers who want **IndexedDB + TypeScript** and a **bring-your-own-server** sync contract — not Dexie Cloud / Firebase lock-in
+- Apps where **several tabs** are open at once and should share one sync queue and show the same data
+- Developers who want **IndexedDB + TypeScript** and a **bring-your-own-server** sync contract rather than a hosted service such as Dexie Cloud or Firebase
 
 ## For AI agents
 
@@ -34,11 +29,13 @@ npm install worker-sync-db
 
 | Choose worker-sync-db when… | Prefer Dexie / other when… |
 |-----------------------------|----------------------------|
-| Offline SPA + **multi-tab SharedWorker** live updates | Single-tab CRUD is enough |
-| Sync must hit **your** API (BYO push/pull) | You want Dexie Cloud / Firebase / hosted sync |
-| Typed IndexedDB + optional React `useQuery` | You need CRDTs or a large Dexie plugin ecosystem |
+| Local data must sync with **your** API (BYO push/pull) | Local storage is enough, even with several tabs (Dexie `liveQuery` updates across tabs) |
+| You want the queue, retries and cursor pulls handled, with one sync runner for all tabs | You want hosted sync: Dexie Cloud, Firebase |
+| Typed IndexedDB + optional React `useQuery` is enough | You need rich queries, a mature plugin ecosystem, or CRDTs |
 
-**Anti-patterns:** do not use in Node/SSR; do not invent CRDT merges (v1 is LWW); keep one `schema`+`dbName` across tabs; do not load workers via bare `new URL('worker-sync-db/…', import.meta.url)`.
+Also worth a look: **RxDB** (its SharedWorker storage is a paid plugin) and **TanStack DB** with offline transactions.
+
+**Anti-patterns:** do not use in Node/SSR; do not invent CRDT merges (v1 is LWW); use one `dbName` across tabs and only additive schema changes under it; do not load workers via bare `new URL('worker-sync-db/…', import.meta.url)`.
 
 Hosted: [llms.txt](https://profyt.github.io/jubilant-journey/llms.txt) · [llms-full.txt](https://profyt.github.io/jubilant-journey/llms-full.txt)
 
@@ -52,7 +49,7 @@ Hosted: [llms.txt](https://profyt.github.io/jubilant-journey/llms.txt) · [llms-
 | Sync | Optional queue: your `push` / `pull` (or simple REST URLs) when the network is back |
 | React (optional) | `worker-sync-db/react` — `useQuery`, `useSubscribe`, `useSyncStatus` |
 
-Under the hood the library uses a **SharedWorker** when the browser supports it; otherwise it falls back to a per-tab worker (multi-tab sync is then limited). Details: [architecture](docs/architecture.md).
+Under the hood the library uses a **SharedWorker** when the browser supports it; otherwise it falls back to a worker per tab, relays live changes over `BroadcastChannel`, and serializes sync runs with a Web Lock. Details: [architecture](docs/architecture.md).
 
 ## Install
 
@@ -125,7 +122,9 @@ Offline-first: **writes always land locally first**; if you pass `remote`, chang
 - **Custom logic** — object with `pull(cursor)` and `push(ops)` (auth, retries, any protocol)
 - **Simple REST** — `pullUrl`, `pushUrl`, optional `headers`
 
-Backend shape and conflict behavior: [docs/sync.md](docs/sync.md). Conflicts use last-write-wins on timestamps (no CRDT in v1).
+No backend yet? Start from the [reference server](examples/sync-server) (Hono + Postgres). Have one? Check it with `npx worker-sync-db-conformance --help`.
+
+Backend shape and conflict behavior: [docs/sync.md](docs/sync.md). By default the last write wins; pass `resolveConflict` to merge yourself (no CRDT).
 
 ## Try the demo locally
 
@@ -150,20 +149,20 @@ npm run example:starter:dev
 ## Browser & environment
 
 - **Browser only** — `createDatabase` needs `window` (not for SSR)
-- **SharedWorker** — required for multi-tab sync; supported in Chromium and Firefox (not Safari). Use `mode: 'auto'` (default) for fallback
-- **Same schema** — all tabs must use the same `schema` and `dbName` for one app
+- **SharedWorker** — supported in Chromium, Firefox and Safari 16+ (macOS and iOS). Older Chrome for Android versions and some WebViews lack it; `mode: 'auto'` (default) then uses a dedicated worker per tab and `BroadcastChannel` for live updates
+- **Schema** — use one `dbName` per app. Tabs may temporarily run different compatible schemas (upgrades are additive); only changed key paths give `SchemaMismatch`
 
 ## Performance
 
 Comparable Chromium numbers for README / docs — **not** the soft-ceiling regression suites (`test:perf` / `bench:e2e`).
 
-**What we measure:** sequential put/get + index query through `createDatabase` (`mode: 'shared'`) vs the same shapes on **Dexie** (main-thread IndexedDB). Plus a **cross-tab subscribe fan-out** number for the SharedWorker product story (Dexie has no equivalent path in this bench).
+**What we measure:** sequential put/get + index query through `createDatabase` (`mode: 'shared'`) vs the same shapes on **Dexie** (main-thread IndexedDB). Plus a **cross-tab subscribe fan-out** number for worker-sync-db only (Dexie's cross-tab path was not measured).
 
 **Caveats (read these):**
 
 - Same machine / same run only — absolute ops/s move with CPU load; prefer ratios from one run.
-- Dexie is a fair IndexedDB baseline for **single-tab CRUD**. It does **not** include SharedWorker multi-tab live sync; we do not pretend it loses a race it was never in.
-- worker-sync-db pays **RPC + SharedWorker** overhead on every op; that is intentional and what you buy multi-tab consistency with.
+- The Dexie comparison covers **CRUD in one tab** only. Dexie also delivers live updates across tabs (`liveQuery`, since 3.2); this bench does not measure that, so it says nothing about which is faster there.
+- worker-sync-db pays **RPC + SharedWorker** overhead on every op; that is the cost of keeping storage, the queue and sync in one worker for all tabs.
 - Numbers below are from the last maintainer regenerate, not from every CI job (CI runs the suite **report-only** and does not rewrite this table).
 
 <!-- marketing-bench:start -->
@@ -174,7 +173,7 @@ Comparable Chromium numbers for README / docs — **not** the soft-ceiling regre
 | Get throughput (200 sequential) | **8.44k ops/s** | **14.18k ops/s** | Key lookup |
 | Put latency p50 / p95 | 0.20 / 0.50 ms | 0.20 / 0.40 ms | Single-op samples (n=50) |
 | Get latency p50 / p95 | 0.10 / 0.20 ms | 0.10 / 0.20 ms | Single-op samples (n=50) |
-| Cross-tab fan-out (40 puts → 2nd tab) | **690 events/s** (58.0 ms wall) | — | Dexie has no SharedWorker multi-tab path |
+| Cross-tab fan-out (40 puts → 2nd tab) | **690 events/s** (58.0 ms wall) | not measured | Dexie also updates across tabs (`liveQuery`); not benchmarked here |
 
 _Last run: 2026-10-09 · Chromium (Playwright Desktop Chrome)_
 <!-- marketing-bench:end -->

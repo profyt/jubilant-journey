@@ -21,7 +21,8 @@ describe('optimistic helpers', () => {
       _updatedAt: 1,
     }));
     const del = vi.fn();
-    const db = { put, delete: del } as unknown as DatabaseClient<{
+    const get = vi.fn(async () => null);
+    const db = { get, put, delete: del } as unknown as DatabaseClient<{
       todos: { keyPath: string };
     }>;
 
@@ -42,7 +43,11 @@ describe('optimistic helpers', () => {
       _updatedAt: 1,
     }));
     const del = vi.fn(async () => ({}));
-    const db = { put, delete: del } as unknown as DatabaseClient<{
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ id: '1', title: 'A', _version: 1, _updatedAt: 1 });
+    const db = { get, put, delete: del } as unknown as DatabaseClient<{
       todos: { keyPath: string };
     }>;
 

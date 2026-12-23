@@ -1,7 +1,11 @@
 import type { SyncConfig } from '../shared/protocol.js';
 import type { CollectionSchema } from '../shared/schema.js';
-import type { RemoteSyncAdapter } from '../sync/RemoteSyncAdapter.js';
-import { PortBridge, type OnConflictHandler } from './PortBridge.js';
+import type { RemoteSyncAdapter, SyncOptions } from '../sync/RemoteSyncAdapter.js';
+import {
+  PortBridge,
+  type OnConflictHandler,
+  type PortBridgeOptions,
+} from './PortBridge.js';
 import { resolveWorkerScriptUrl } from './resolveWorkerScriptUrl.js';
 
 export interface DedicatedWorkerBridgeOptions {
@@ -9,6 +13,9 @@ export interface DedicatedWorkerBridgeOptions {
   schema: CollectionSchema;
   dedicatedWorkerUrl: string | URL;
   remote?: RemoteSyncAdapter;
+  getHeaders?: PortBridgeOptions['getHeaders'];
+  resolveConflict?: PortBridgeOptions['resolveConflict'];
+  syncOptions?: SyncOptions;
   sync?: SyncConfig;
   onConflict?: OnConflictHandler;
 }
@@ -41,6 +48,8 @@ export async function connectDedicatedWorker(
 
   const bridge = new PortBridge(port, {
     remote: options.remote,
+    getHeaders: options.getHeaders,
+    resolveConflict: options.resolveConflict,
     onConflict: options.onConflict,
   });
 
@@ -52,11 +61,15 @@ export async function connectDedicatedWorker(
     options.sync ??
     (options.remote ? { kind: 'delegate' } : undefined);
 
-  await bridge.call({
+  await bridge.connect({
     type: 'connect',
     dbName: options.dbName,
     schema: options.schema,
-    syncCapable: Boolean(options.remote),
+    syncCapable: Boolean(
+        options.remote ?? options.getHeaders ?? options.resolveConflict,
+      ),
+      resolvesConflicts: Boolean(options.resolveConflict),
+      syncOptions: options.syncOptions,
     sync: syncConfig,
   });
 

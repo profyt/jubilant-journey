@@ -5,6 +5,6 @@
 | Get throughput (200 sequential) | **8.44k ops/s** | **14.18k ops/s** | Key lookup |
 | Put latency p50 / p95 | 0.20 / 0.50 ms | 0.20 / 0.40 ms | Single-op samples (n=50) |
 | Get latency p50 / p95 | 0.10 / 0.20 ms | 0.10 / 0.20 ms | Single-op samples (n=50) |
-| Cross-tab fan-out (40 puts → 2nd tab) | **690 events/s** (58.0 ms wall) | — | Dexie has no SharedWorker multi-tab path |
+| Cross-tab fan-out (40 puts → 2nd tab) | **690 events/s** (58.0 ms wall) | not measured | Dexie also updates across tabs (`liveQuery`); not benchmarked here |
 
 _Last run: 2026-10-09 · Chromium (Playwright Desktop Chrome)_

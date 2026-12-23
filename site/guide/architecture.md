@@ -38,9 +38,9 @@ For schema `{ todos: { keyPath: 'id' } }`:
 
 ## Schema versioning
 
-`computeSchemaVersion(schema)` hashes collection names, key paths, and indexes into an integer used as IndexedDB `version`. Changing the schema triggers `upgrade` and creates new indexes/stores.
+On `connect` the engine compares stored collections and indexes with the schema. If any are missing, it raises the IndexedDB version by one and creates them. Upgrades never delete stores.
 
-All tabs connecting to the same `dbName` must use an identical schema JSON shape or `connect` returns `SchemaMismatch`.
+Tabs on the same `dbName` may temporarily run different compatible schemas, for example during a deploy. `connect` returns `SchemaMismatch` only when a `keyPath` or an index key path has changed.
 
 ## Leader election (remote sync)
 
@@ -48,6 +48,6 @@ On `connect` with `syncCapable: true` (set when a `remote` adapter is provided):
 
 1. First capable client becomes sync leader.
 2. `RemoteSync` sends `sync:pull` / `sync:push` only to the leader port.
-3. If leader disconnects, the next `syncCapable` client is promoted.
+3. If the leader disconnects, closes, or crashes, the next `syncCapable` client is promoted.
 
 Fetch-mode sync runs HTTP inside the worker; delegate-mode HTTP runs on the leader tab.

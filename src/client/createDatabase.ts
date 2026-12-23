@@ -1,3 +1,4 @@
+import { matchesFilter } from '../shared/protocol.js';
 import type {
   BatchOp,
   BatchResultItem,
@@ -17,6 +18,8 @@ import type {
   FetchSyncConfig,
   PendingOp,
   RemoteSyncAdapter,
+  ResolveConflict,
+  SyncOptions,
   SyncStatus,
 } from '../sync/RemoteSyncAdapter.js';
 import { dedicatedWorkerUrl, sharedWorkerUrl } from '../workerUrls.js';
@@ -68,6 +71,14 @@ export interface CreateDatabaseOptions<S extends CollectionSchema> {
    * Does not change default last-write-wins behaviour (not a CRDT resolver).
    */
   onConflict?: (conflict: Conflict) => void;
+  /**
+   * Decide what to do when the server has a newer version of a document that
+   * also has unsynced edits here. Without it the later write wins. With it,
+   * the server's version is always taken for documents without local edits.
+   */
+  resolveConflict?: ResolveConflict;
+  /** Sync timing, batching and cleanup. */
+  syncOptions?: SyncOptions;
 }
 
 export type ChangeEvent<T> = {
@@ -137,6 +148,11 @@ export interface DatabaseClient<S extends CollectionSchema> {
   getDiagnostics(): Promise<DatabaseDiagnostics>;
   /** Suspend automatic sync (debounce/backoff). `syncNow()` still runs. */
   pauseSync(): Promise<SyncStatus>;
+  /**
+   * Physically remove soft-deleted documents from this device and return how
+   * many. Deletes that are not synced yet are kept.
+   */
+  purgeDeleted(options?: { olderThanMs?: number }): Promise<number>;
   /** Resume automatic sync and schedule a near-immediate attempt when online. */
   resumeSync(): Promise<SyncStatus>;
   onSyncStatusChange(listener: (status: SyncStatus) => void): () => void;
@@ -173,6 +189,19 @@ function isFetchSyncConfig(remote: RemoteConfig): remote is FetchSyncConfig {
   return 'pullUrl' in remote && 'pushUrl' in remote;
 }
 
+/** Functions cannot be posted to a worker; relative URLs mean the page's. */
+function toWorkerConfig(config: FetchSyncConfig): SyncConfig {
+  const absolute = (url: string) => new URL(url, location.href).href;
+  return {
+    kind: 'fetch',
+    pullUrl: absolute(config.pullUrl),
+    pushUrl: absolute(config.pushUrl),
+    headers: config.headers,
+    eventsUrl: config.eventsUrl && absolute(config.eventsUrl),
+    dynamicHeaders: Boolean(config.getHeaders),
+  };
+}
+
 export async function createDatabase<S extends CollectionSchema>(
   options: CreateDatabaseOptions<S>,
 ): Promise<DatabaseClient<S>> {
@@ -190,12 +219,23 @@ export async function createDatabase<S extends CollectionSchema>(
   const remoteAdapter = options.remote && !isFetchSyncConfig(options.remote)
     ? options.remote
     : undefined;
-  const sync: SyncConfig | undefined =
+  const fetchConfig =
     options.remote && isFetchSyncConfig(options.remote)
-      ? { kind: 'fetch', ...options.remote }
-      : remoteAdapter
-        ? { kind: 'delegate' }
-        : undefined;
+      ? options.remote
+      : undefined;
+  const sync = fetchConfig
+    ? toWorkerConfig(fetchConfig)
+    : remoteAdapter
+      ? ({ kind: 'delegate' } as const)
+      : undefined;
+  const handlers = {
+    remote: remoteAdapter,
+    getHeaders: fetchConfig?.getHeaders,
+    resolveConflict: options.resolveConflict,
+    onConflict: options.onConflict,
+    syncOptions: options.syncOptions,
+    sync,
+  };
 
   const resolvedSharedWorker = options.sharedWorker ?? sharedWorkerUrl;
   const resolvedDedicatedWorker = options.dedicatedWorker ?? dedicatedWorkerUrl;
@@ -206,23 +246,19 @@ export async function createDatabase<S extends CollectionSchema>(
       dbName: options.dbName,
       schema: options.schema,
       sharedWorkerUrl: resolvedSharedWorker,
-      remote: remoteAdapter,
-      sync,
-      onConflict: options.onConflict,
+      ...handlers,
     });
   } else {
     bridge = await connectDedicatedWorker({
       dbName: options.dbName,
       schema: options.schema,
       dedicatedWorkerUrl: resolvedDedicatedWorker,
-      remote: remoteAdapter,
-      sync,
-      onConflict: options.onConflict,
+      ...handlers,
     });
     if (fallback === 'broadcast-channel') {
       console.warn(
         '[worker-sync-db] SharedWorker unavailable — using dedicated worker with BroadcastChannel cross-tab relay. ' +
-          'Set crossTabFallback: "none" to disable. Safari/WebViews still lack SharedWorker multi-tab semantics for sync leadership.',
+          'Set crossTabFallback: "none" to disable.',
       );
     } else {
       console.warn(
@@ -234,6 +270,7 @@ export async function createDatabase<S extends CollectionSchema>(
 
   return createClientFromBridge(bridge, {
     dbName: options.dbName,
+    collections: Object.keys(options.schema),
     workerMode: resolvedMode,
     crossTabFallback: fallback,
   });
@@ -243,14 +280,16 @@ function createClientFromBridge<S extends CollectionSchema>(
   bridge: PortBridge,
   meta: {
     dbName: string;
+    collections: string[];
     workerMode: 'shared' | 'dedicated';
     crossTabFallback: 'none' | 'broadcast-channel';
   },
 ): DatabaseClient<S> {
-  const localSubscriptions = new Map<
-    string,
-    Set<(event: ChangeEvent<InferDoc<S, string>>) => void>
-  >();
+  type Subscription = {
+    listener: (event: ChangeEvent<InferDoc<S, string>>) => void;
+    filter?: QueryFilter;
+  };
+  const localSubscriptions = new Map<string, Set<Subscription>>();
 
   const deliverLocal = (payload: ChangeEventPayload) => {
     const listeners = localSubscriptions.get(payload.collection);
@@ -261,7 +300,8 @@ function createClientFromBridge<S extends CollectionSchema>(
       doc: payload.doc as InferDoc<S, string> | null,
       id: payload.id,
     };
-    for (const listener of listeners) {
+    for (const { listener, filter } of listeners) {
+      if (filter && !matchesFilter(payload, filter)) continue;
       listener(changeEvent);
     }
   };
@@ -284,6 +324,47 @@ function createClientFromBridge<S extends CollectionSchema>(
     deliverLocal(payload);
     broadcaster?.publish(payload);
   });
+
+  // The relay needs every change this tab's worker makes, not only those in
+  // collections this tab happens to watch.
+  const relayAll = broadcaster !== null;
+  const sentSubscriptions = new Map<string, string>();
+
+  /** Tell the worker the narrowest subscription that covers all listeners. */
+  const updateWorkerSubscription = (collection: string) => {
+    const subs = [...(localSubscriptions.get(collection) ?? [])];
+    const wanted = relayAll || subs.length > 0;
+    const first = subs[0]?.filter;
+    const shared =
+      !relayAll &&
+      first !== undefined &&
+      subs.every(
+        ({ filter }) =>
+          filter?.field === first.field && Object.is(filter.value, first.value),
+      );
+    const filter = shared ? first : undefined;
+    const sent = sentSubscriptions.get(collection);
+    if (!wanted) {
+      if (sent === undefined) return;
+      sentSubscriptions.delete(collection);
+      bridge
+        .call({ type: 'unsubscribe', collection })
+        .catch(() => undefined);
+      return;
+    }
+    const key = filter ? `${typeof filter.value}:${filter.field}=${String(filter.value)}` : '*';
+    if (sent === key) return;
+    sentSubscriptions.set(collection, key);
+    bridge
+      .call({ type: 'subscribe', collection, filter })
+      .catch(() => undefined);
+  };
+
+  if (relayAll) {
+    for (const collection of meta.collections) {
+      updateWorkerSubscription(collection);
+    }
+  }
 
   return {
     getWorkerMode() {
@@ -381,22 +462,17 @@ function createClientFromBridge<S extends CollectionSchema>(
     },
 
     subscribe(collection, listener, filter) {
-      let listeners = localSubscriptions.get(collection);
-      if (!listeners) {
-        listeners = new Set();
-        localSubscriptions.set(collection, listeners);
-        void bridge.call({ type: 'subscribe', collection, filter });
-      }
-      listeners.add(listener as (event: ChangeEvent<InferDoc<S, string>>) => void);
+      const subscription: Subscription = {
+        listener: listener as Subscription['listener'],
+        filter,
+      };
+      const subs = localSubscriptions.get(collection) ?? new Set();
+      localSubscriptions.set(collection, subs.add(subscription));
+      updateWorkerSubscription(collection);
 
       return () => {
-        const set = localSubscriptions.get(collection);
-        if (!set) return;
-        set.delete(listener as (event: ChangeEvent<InferDoc<S, string>>) => void);
-        if (set.size === 0) {
-          localSubscriptions.delete(collection);
-          void bridge.call({ type: 'unsubscribe', collection });
-        }
+        if (!subs.delete(subscription)) return;
+        updateWorkerSubscription(collection);
       };
     },
 
@@ -440,6 +516,13 @@ function createClientFromBridge<S extends CollectionSchema>(
       } satisfies DatabaseDiagnostics;
     },
 
+    async purgeDeleted({ olderThanMs = 0 } = {}) {
+      return bridge.call({
+        type: 'purgeDeleted',
+        olderThanMs,
+      }) as Promise<number>;
+    },
+
     async pauseSync() {
       return bridge.call({ type: 'pauseSync' }) as Promise<SyncStatus>;
     },
@@ -458,7 +541,8 @@ function createClientFromBridge<S extends CollectionSchema>(
 
     close() {
       broadcaster?.close();
-      void bridge.call({ type: 'disconnect' });
+      // bridge.close() rejects in-flight calls, including this one.
+      bridge.call({ type: 'disconnect' }).catch(() => undefined);
       bridge.close();
     },
   };

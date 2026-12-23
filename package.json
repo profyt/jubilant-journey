@@ -1,11 +1,14 @@
 {
   "name": "worker-sync-db",
-  "version": "0.3.0",
-  "description": "Offline-first IndexedDB for web apps: SharedWorker multi-tab live updates and bring-your-own sync to your API (TypeScript, optional React hooks)",
+  "version": "0.4.0",
+  "description": "Keep IndexedDB in sync with your own API: offline queue, retries, live updates in every tab. TypeScript, optional React hooks, no SaaS.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "worker-sync-db-conformance": "dist/conformance/cli.js"
+  },
   "sideEffects": [
     "./dist/shared-worker/entry.js",
     "./dist/dedicated-worker/entry.js"
@@ -27,6 +30,10 @@
       "types": "./dist/dedicated-worker/entry.d.ts",
       "import": "./dist/dedicated-worker/entry.js"
     },
+    "./conformance": {
+      "types": "./dist/conformance/index.d.ts",
+      "import": "./dist/conformance/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -46,6 +53,7 @@
     "test:perf": "vitest run --config vitest.perf.config.ts",
     "bench:e2e": "playwright test --config e2e/bench/playwright.config.ts",
     "bench:webkit": "playwright test --config e2e/bench/playwright.webkit.config.ts",
+    "e2e:sync": "playwright test --config e2e/sync/playwright.config.ts",
     "bench:marketing": "playwright test --config e2e/marketing/playwright.config.ts",
     "bench:marketing:ci": "MARKETING_BENCH_COMMIT=0 playwright test --config e2e/marketing/playwright.config.ts",
     "prepublishOnly": "npm run typecheck && npm test && npm run build",
