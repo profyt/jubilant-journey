@@ -20,6 +20,38 @@ jobs:
       - run: npm run test:perf
       - run: npm run build
 
+  sync-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: sync
+          POSTGRES_DB: sync
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sync"
+          --health-interval 2s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix examples/sync-server
+      - run: npm run typecheck --prefix examples/sync-server
+      - run: npm test --prefix examples/sync-server
+        env:
+          TEST_DATABASE_URL: postgres://sync:ci-only@localhost:5432/sync
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run e2e:sync
+
   bench-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20

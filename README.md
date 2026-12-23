@@ -122,7 +122,9 @@ Offline-first: **writes always land locally first**; if you pass `remote`, chang
 - **Custom logic** — object with `pull(cursor)` and `push(ops)` (auth, retries, any protocol)
 - **Simple REST** — `pullUrl`, `pushUrl`, optional `headers`
 
-Backend shape and conflict behavior: [docs/sync.md](docs/sync.md). Conflicts use last-write-wins on timestamps (no CRDT in v1).
+No backend yet? Start from the [reference server](examples/sync-server) (Hono + Postgres). Have one? Check it with `npx worker-sync-db-conformance --help`.
+
+Backend shape and conflict behavior: [docs/sync.md](docs/sync.md). By default the last write wins; pass `resolveConflict` to merge yourself (no CRDT).
 
 ## Try the demo locally
 

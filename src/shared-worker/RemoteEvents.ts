@@ -47,7 +47,9 @@ export class RemoteEvents {
         const status = await this.listen(unauthorized, () => {
           failures = 0;
         });
+        const tokenRejected = status === 401 && !unauthorized;
         unauthorized = status === 401;
+        if (tokenRejected) continue; // ask for a fresh token right away
         if (status !== 200) failures++;
       } catch {
         failures++;

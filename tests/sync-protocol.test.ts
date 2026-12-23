@@ -402,6 +402,30 @@ describe('remote change signals', () => {
     await vi.waitFor(() => expect(pulls).toBe(2));
   });
 
+  it('eventsUrl: a rejected token is refreshed without waiting', async () => {
+    const asked: boolean[] = [];
+    let streams = 0;
+    vi.stubGlobal('fetch', async (url: string, init: { headers: Record<string, string> }) => {
+      if (!url.endsWith('/events')) return json({ changes: [], nextCursor: null });
+      if (init.headers.Authorization !== 'fresh') return json({}, 401);
+      streams++;
+      return new Response(new ReadableStream());
+    });
+    await startWorker().openTab({
+      remote: {
+        pushUrl: '/push',
+        pullUrl: '/pull',
+        eventsUrl: '/events',
+        getHeaders: ({ unauthorized }) => {
+          asked.push(unauthorized);
+          return { Authorization: unauthorized ? 'fresh' : 'expired' };
+        },
+      },
+    });
+    await vi.waitFor(() => expect(streams).toBe(1), { timeout: 500 });
+    expect(asked.slice(0, 2)).toEqual([false, true]);
+  });
+
   it('a signal that arrives during a sync causes another pull', async () => {
     const { sync, openTab } = startWorker();
     let pulls = 0;

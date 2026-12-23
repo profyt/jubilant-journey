@@ -13,7 +13,10 @@ type Doc = {
   _deleted?: boolean;
 };
 
-const store = new Map<string, Doc>();
+/** Each write gets the next revision; clients pull everything after theirs. */
+let revision = 0;
+const store = new Map<string, { doc: Doc; revision: number }>();
+const appliedOps = new Set<string>();
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -55,15 +58,17 @@ export function createMockSyncMiddleware(): (
         const u = new URL(url, 'http://local');
         const since = Number(u.searchParams.get('cursor') ?? '0') || 0;
         const changes = [...store.values()]
-          .filter((d) => d._updatedAt > since)
-          .map((doc) => ({
+          .filter((entry) => entry.revision > since)
+          .sort((a, b) => a.revision - b.revision)
+          .map(({ doc }) => ({
             collection: 'notes',
             kind: doc._deleted ? 'delete' : 'put',
             doc,
           }));
         json(res, 200, {
           changes,
-          nextCursor: String(Date.now()),
+          nextCursor: String(revision),
+          hasMore: false,
         });
         return;
       }
@@ -78,8 +83,10 @@ export function createMockSyncMiddleware(): (
         };
         const applied: string[] = [];
         for (const op of body.ops ?? []) {
-          store.set(op.doc.id, { ...op.doc });
           applied.push(op.opId);
+          if (appliedOps.has(op.opId)) continue; // repeated after a lost response
+          appliedOps.add(op.opId);
+          store.set(op.doc.id, { doc: op.doc, revision: ++revision });
         }
         json(res, 200, { applied, conflicts: [] });
         return;
