@@ -16,6 +16,21 @@ export interface RegisteredClient {
 export class ClientRegistry {
   private clients = new Map<string, RegisteredClient>();
   private syncLeaderId: string | null = null;
+  private onLeaderChange: ((next: string | null, previous: string | null) => void) | null =
+    null;
+
+  setLeaderListener(
+    listener: (next: string | null, previous: string | null) => void,
+  ): void {
+    this.onLeaderChange = listener;
+  }
+
+  private setLeader(next: string | null): void {
+    const previous = this.syncLeaderId;
+    if (previous === next) return;
+    this.syncLeaderId = next;
+    this.onLeaderChange?.(next, previous);
+  }
 
   register(
     port: MessagePort,
@@ -31,7 +46,7 @@ export class ClientRegistry {
     this.clients.set(clientId, client);
 
     if (options.syncCapable && !this.syncLeaderId) {
-      this.syncLeaderId = clientId;
+      this.setLeader(clientId);
     }
 
     return clientId;
@@ -43,7 +58,7 @@ export class ClientRegistry {
 
     this.clients.delete(clientId);
     if (this.syncLeaderId === clientId) {
-      this.syncLeaderId = this.findNextSyncLeader();
+      this.setLeader(this.findNextSyncLeader());
     }
   }
 
@@ -61,7 +76,7 @@ export class ClientRegistry {
   claimSyncLeader(clientId: string): boolean {
     const client = this.clients.get(clientId);
     if (!client?.syncCapable) return false;
-    this.syncLeaderId = clientId;
+    this.setLeader(clientId);
     return true;
   }
 
@@ -70,7 +85,7 @@ export class ClientRegistry {
     if (this.syncLeaderId !== unresponsiveId) return;
     for (const [id, client] of this.clients) {
       if (id !== unresponsiveId && client.syncCapable) {
-        this.syncLeaderId = id;
+        this.setLeader(id);
         return;
       }
     }

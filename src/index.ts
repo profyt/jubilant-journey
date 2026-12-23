@@ -4,6 +4,7 @@ export {
   isTempId,
   withOptimisticPut,
 } from './client/optimistic.js';
+export { requestPersistentStorage } from './client/persistentStorage.js';
 export { sharedWorkerUrl, dedicatedWorkerUrl } from './workerUrls.js';
 export type {
   ChangeEvent,
@@ -64,6 +65,12 @@ export type {
   RemoteChange,
   SyncStatus,
   SyncSchedulerOptions,
+  SyncOptions,
+  EditConflict,
+  ConflictResolution,
+  ResolveConflict,
+  PullResult,
+  PushResult,
   Conflict,
   FetchSyncConfig,
 } from './sync/RemoteSyncAdapter.js';

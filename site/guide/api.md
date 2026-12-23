@@ -114,7 +114,7 @@ subscribe<C extends keyof S & string>(
 
 Returns an unsubscribe function. Register in every tab that should receive live updates.
 
-Optional `filter` limits worker fan-out to puts where `doc[field] === value` (deletes are not delivered when a filter is set). The filter is taken from the **first** subscriber for that collection in the tab.
+Optional `filter` limits worker fan-out to puts where `doc[field] === value` (deletes are not delivered when a filter is set). Each subscriber has its own filter.
 
 Also receives changes applied from remote `pull` (not only local multi-tab writes).
 

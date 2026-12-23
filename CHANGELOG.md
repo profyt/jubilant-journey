@@ -7,7 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Paged pull: return `hasMore: true` and the client pulls on; the cursor is saved after every page
+- `remote.getHeaders` for expiring tokens, with one retry after a `401`
+- `remote.eventsUrl` (server-sent events) and `RemoteSyncAdapter.subscribe` to sync as soon as the server has changes
+- `resolveConflict` to merge remote versions with unsynced local edits
+- `syncOptions`: debounce, backoff, `pushBatchSize`, `coalesce`, `tombstoneTtlMs`
+- `purgeDeleted()` and `requestPersistentStorage()`
+- `PendingOp.base`: the revision an edit was made on
+- Reference server on Hono and Postgres (`examples/sync-server`) and a protocol check for any server (`worker-sync-db/conformance`, `npx worker-sync-db-conformance`)
+
 ### Fixed
+
+- `useQuery` re-runs when `index`, `range` or `limit` change and ignores late answers; `filter` / `orderBy` changes apply without a new query
+- Every `subscribe` listener gets events for its own filter (the first one used to decide for all)
+- Without SharedWorker: writes from tabs without a subscription reach other tabs, and tabs no longer push the same ops at once
+- An edit is always newer than the version it was based on, even if the device clock is behind
+- `putMany`, `deleteMany`, `clear` and `batch` respect `pauseSync()`
+- Ops left from the previous session are pushed when the database opens
+- Sync requests time out after 60 seconds instead of blocking sync for good
 
 - Schema upgrades no longer fail with `VersionError`: the IndexedDB version now grows by one instead of being a schema hash
 - An open tab closes its connection when another tab needs to upgrade, then reopens on the next operation
@@ -21,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Pending edits to one document are pushed as one op (`syncOptions.coalesce: false` restores the old behaviour), at most 100 per request
+- Local edits that lose to a newer remote version are removed from the queue
+- `onConflict` no longer reports a device's own push coming back in a pull
 - Removing a collection from the schema keeps its stored data (was deleted on upgrade)
 - A changed `keyPath` is reported as `SchemaMismatch` across sessions too, not only within one worker
 

@@ -1,7 +1,14 @@
 import type { DbError } from './errors.js';
 import type { DocumentMeta } from './meta.js';
 import type { CollectionSchema, IDBKeyRangeInit } from './schema.js';
-import type { PendingOp, RemoteChange, SyncStatus } from '../sync/RemoteSyncAdapter.js';
+import type {
+  ConflictResolution,
+  EditConflict,
+  PendingOp,
+  RemoteChange,
+  SyncOptions,
+  SyncStatus,
+} from '../sync/RemoteSyncAdapter.js';
 
 export type QueryFilter = {
   field: string;
@@ -24,6 +31,9 @@ export type SyncConfig =
       pullUrl: string;
       pushUrl: string;
       headers?: Record<string, string>;
+      eventsUrl?: string;
+      /** Ask a tab for headers before each request. */
+      dynamicHeaders?: boolean;
     };
 
 /**
@@ -61,6 +71,9 @@ export type WorkerRequest = {
       schema: CollectionSchema;
       syncCapable?: boolean;
       sync?: SyncConfig;
+      syncOptions?: SyncOptions;
+      /** This tab has a `resolveConflict` handler. */
+      resolvesConflicts?: boolean;
       /** Web Lock held by the tab; the worker acquires it once the tab is gone. */
       lockName?: string;
     }
@@ -99,6 +112,8 @@ export type WorkerRequest = {
   | { type: 'discardPendingOps'; opIds?: string[] }
   | { type: 'discardFailedOps' }
   | { type: 'pauseSync' }
+  | { type: 'remoteChanged' }
+  | { type: 'purgeDeleted'; olderThanMs: number }
   | { type: 'resumeSync' }
 );
 
@@ -135,7 +150,12 @@ export type HelloEventPayload = { kind: 'hello' };
 
 export type SyncDelegateRequest =
   | { kind: 'sync:pull'; requestId: string; cursor: string | null }
-  | { kind: 'sync:push'; requestId: string; ops: PendingOp[] };
+  | { kind: 'sync:push'; requestId: string; ops: PendingOp[] }
+  | { kind: 'sync:headers'; requestId: string; unauthorized: boolean }
+  | { kind: 'sync:resolve'; requestId: string; conflict: EditConflict };
+
+/** Tells a tab to start or stop listening for remote change signals. */
+export type SyncLiveEvent = { kind: 'sync:live'; active: boolean };
 
 export type SyncDelegateResponse =
   | {
@@ -143,12 +163,23 @@ export type SyncDelegateResponse =
       requestId: string;
       changes: RemoteChange[];
       nextCursor: string | null;
+      hasMore?: boolean;
     }
   | {
       kind: 'sync:push:result';
       requestId: string;
       applied: string[];
       conflicts?: Array<{ opId: string; reason: string }>;
+    }
+  | {
+      kind: 'sync:headers:result';
+      requestId: string;
+      headers: Record<string, string>;
+    }
+  | {
+      kind: 'sync:resolve:result';
+      requestId: string;
+      resolution: ConflictResolution;
     }
   | { kind: 'sync:error'; requestId: string; message: string };
 
@@ -157,6 +188,7 @@ export type WorkerEvent =
   | SyncStatusEventPayload
   | ConflictEventPayload
   | HelloEventPayload
+  | SyncLiveEvent
   | SyncDelegateRequest;
 
 export type PortMessage = WorkerRequest | WorkerResponse | WorkerEvent | SyncDelegateResponse;
@@ -169,14 +201,16 @@ export function isWorkerResponse(msg: PortMessage): msg is WorkerResponse {
   return 'kind' in msg && (msg as WorkerResponse).kind === 'response';
 }
 
-export function isWorkerEvent(msg: PortMessage): msg is WorkerEvent {
+export function isSyncDelegateResponse(
+  msg: PortMessage,
+): msg is SyncDelegateResponse {
   if (!('kind' in msg)) return false;
-  const kind = (msg as { kind: string }).kind;
+  return msg.kind === 'sync:error' || msg.kind.endsWith(':result');
+}
+
+export function isWorkerEvent(msg: PortMessage): msg is WorkerEvent {
   return (
-    kind !== 'response' &&
-    kind !== 'sync:pull:result' &&
-    kind !== 'sync:push:result' &&
-    kind !== 'sync:error'
+    'kind' in msg && msg.kind !== 'response' && !isSyncDelegateResponse(msg)
   );
 }
 

@@ -90,6 +90,8 @@ React: open the DB in `useEffect`, wrap with `DatabaseProvider`, use `useQuery('
 
 - `defineSchema({ collection: { keyPath, indexes? } })`
 - `db.get / put / delete / query / subscribe / syncNow / getSyncStatus / onSyncStatusChange / close`
+- Sync options: `remote.getHeaders`, `remote.eventsUrl`, adapter `subscribe(onChange)`, `resolveConflict`, `syncOptions` (batching, coalescing, tombstone cleanup)
+- Server side: reference server in `examples/sync-server`; check any server with `npx worker-sync-db-conformance`
 - Soft delete via `delete` (`_deleted: true`)
 - Same `dbName` on every tab. Tabs may briefly run different compatible schemas (upgrades only add stores and indexes); a changed key path gives `SchemaMismatch`
 - Call `subscribe` (or React `useQuery`) **per tab** that needs live updates

@@ -2,11 +2,14 @@ import { dbError } from '../shared/errors.js';
 import type {
   ConnectResult,
   PortMessage,
-  SyncDelegateResponse,
   WorkerRequest,
   WorkerResponse,
 } from '../shared/protocol.js';
-import { isWorkerRequest, isWorkerResponse } from '../shared/protocol.js';
+import {
+  isSyncDelegateResponse,
+  isWorkerRequest,
+  isWorkerResponse,
+} from '../shared/protocol.js';
 import { describeSchemaChange } from '../shared/schema.js';
 import type { ClientRegistry } from './ClientRegistry.js';
 import type { DbEngine } from './DbEngine.js';
@@ -43,15 +46,8 @@ export class MessageRouter {
       return;
     }
 
-    if (
-      data &&
-      typeof data === 'object' &&
-      'kind' in data &&
-      (data.kind === 'sync:pull:result' ||
-        data.kind === 'sync:push:result' ||
-        data.kind === 'sync:error')
-    ) {
-      this.remoteSync.handleDelegateResponse(data as SyncDelegateResponse);
+    if (isSyncDelegateResponse(data)) {
+      this.remoteSync.handleDelegateResponse(data);
       return;
     }
 
@@ -133,11 +129,22 @@ export class MessageRouter {
           this.watchPresence(clientId, request.lockName);
         }
 
+        if (request.syncOptions) {
+          this.remoteSync.setSchedulerOptions(request.syncOptions);
+        }
+        if (request.resolvesConflicts) {
+          this.remoteSync.setResolvesConflicts(true);
+        }
         if (request.sync) {
           this.remoteSync.setConfig(request.sync);
         }
 
         await this.remoteSync.refreshPendingCount();
+        if (this.remoteSync.getStatus().pending > 0) {
+          // Left over from a previous session.
+          this.remoteSync.scheduleSync();
+        }
+        void this.remoteSync.purgeTombstones().catch(() => undefined);
 
         const result: ConnectResult = {
           clientId,
@@ -239,7 +246,7 @@ export class MessageRouter {
         }
         if (enqueueSync && results.length > 0) {
           await this.remoteSync.refreshPendingCount();
-          void this.remoteSync.syncNow();
+          this.remoteSync.scheduleSync();
         }
         return {
           kind: 'response',
@@ -266,7 +273,7 @@ export class MessageRouter {
         }
         if (enqueueSync && results.length > 0) {
           await this.remoteSync.refreshPendingCount();
-          void this.remoteSync.syncNow();
+          this.remoteSync.scheduleSync();
         }
         return {
           kind: 'response',
@@ -291,7 +298,7 @@ export class MessageRouter {
         }
         if (enqueueSync && results.length > 0) {
           await this.remoteSync.refreshPendingCount();
-          void this.remoteSync.syncNow();
+          this.remoteSync.scheduleSync();
         }
         return {
           kind: 'response',
@@ -314,7 +321,7 @@ export class MessageRouter {
         }
         if (enqueueSync && results.length > 0) {
           await this.remoteSync.refreshPendingCount();
-          void this.remoteSync.syncNow();
+          this.remoteSync.scheduleSync();
         }
         return {
           kind: 'response',
@@ -366,6 +373,16 @@ export class MessageRouter {
       case 'discardFailedOps': {
         const status = await this.remoteSync.discardFailedOps();
         return { kind: 'response', requestId, ok: true, data: status };
+      }
+
+      case 'remoteChanged': {
+        this.remoteSync.remoteChanged();
+        return { kind: 'response', requestId, ok: true, data: null };
+      }
+
+      case 'purgeDeleted': {
+        const purged = await this.db.purgeDeleted(request.olderThanMs);
+        return { kind: 'response', requestId, ok: true, data: purged };
       }
 
       case 'pauseSync': {

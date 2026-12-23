@@ -19,7 +19,9 @@ function createDatabase<S extends CollectionSchema>(
 | `mode` | `'auto' \| 'shared' \| 'dedicated'` | no | Default `'auto'` |
 | `crossTabFallback` | `'auto' \| 'broadcast-channel' \| 'none'` | no | Default `'auto'`: in dedicated mode, relay live changes via `BroadcastChannel` |
 | `remote` | `RemoteSyncAdapter \| FetchSyncConfig` | no | Enables sync |
-| `onConflict` | `(conflict: Conflict) => void` | no | Inspect hook for push conflicts and pull LWW outcomes (default LWW unchanged; not a CRDT resolver) |
+| `onConflict` | `(conflict: Conflict) => void` | no | Inspect hook for push conflicts and pull LWW outcomes (does not change the outcome) |
+| `resolveConflict` | `(conflict: EditConflict) => 'local' \| 'remote' \| doc` | no | Merge a remote version with unsynced local edits. See [sync.md](sync.md#resolving-conflicts) |
+| `syncOptions` | `SyncOptions` | no | Debounce, backoff, batch size, coalescing, tombstone cleanup. See [sync.md](sync.md#tuning) |
 
 Throws if `window` is undefined (SSR).
 
@@ -203,7 +205,7 @@ subscribe<C extends keyof S & string>(
 
 Returns an unsubscribe function. Register in every tab that should receive live updates.
 
-Optional `filter` limits worker fan-out to puts where `doc[field] === value` (deletes are not delivered when a filter is set). The filter is taken from the **first** subscriber for that collection in the tab.
+Optional `filter` limits worker fan-out to puts where `doc[field] === value` (deletes are not delivered when a filter is set). Each subscriber has its own filter.
 
 Also receives changes applied from remote `pull` (not only local multi-tab writes).
 
@@ -260,6 +262,27 @@ resumeSync(): Promise<SyncStatus>;
 ```
 
 Suspend or resume **automatic** sync (debounce / backoff). Explicit `syncNow()` still runs while paused.
+
+---
+
+### `purgeDeleted(options?)`
+
+```typescript
+purgeDeleted(options?: { olderThanMs?: number }): Promise<number>;
+```
+
+Physically removes soft-deleted documents from this device and returns how many. Deletes that are not synced yet are kept. To do this automatically, set `syncOptions.tombstoneTtlMs`.
+
+---
+
+### `requestPersistentStorage()`
+
+```typescript
+import { requestPersistentStorage } from 'worker-sync-db';
+await requestPersistentStorage(); // boolean
+```
+
+Asks the browser not to evict this site's data. Some browsers show a prompt.
 
 ---
 

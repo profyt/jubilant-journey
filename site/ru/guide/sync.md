@@ -59,6 +59,19 @@ remote: {
 }
 ```
 
+## Дополнительные возможности
+
+| Задача | Опция |
+|--------|-------|
+| Токен с ограниченным сроком | `remote.getHeaders({ unauthorized })`: вызывается перед каждым запросом и ещё раз после `401` |
+| Чужие изменения сразу | `remote.eventsUrl` (server-sent events) или `subscribe(onChange)` в адаптере |
+| Свои правила слияния | `resolveConflict({ local, remote })` возвращает `'local'`, `'remote'` или объединённый документ |
+| Пачки, задержки, очистка | `syncOptions` |
+
+Несколько неотправленных правок одного документа уходят как одна, последняя. Отключить: `syncOptions.coalesce: false`.
+
+Полное руководство с примерами: [docs/sync.md](https://github.com/profyt/jubilant-journey/blob/main/docs/sync.md). Готовый сервер на Hono и Postgres: [examples/sync-server](https://github.com/profyt/jubilant-journey/tree/main/examples/sync-server). Проверить свой сервер: `npx worker-sync-db-conformance --help`.
+
 ## Контракт бэкенда
 
 ### Тело push-запроса
@@ -110,7 +123,8 @@ remote: {
       }
     }
   ],
-  "nextCursor": "cursor-token-or-null"
+  "nextCursor": "cursor-token-or-null",
+  "hasMore": false
 }
 ```
 

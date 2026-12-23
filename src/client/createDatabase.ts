@@ -18,6 +18,8 @@ import type {
   FetchSyncConfig,
   PendingOp,
   RemoteSyncAdapter,
+  ResolveConflict,
+  SyncOptions,
   SyncStatus,
 } from '../sync/RemoteSyncAdapter.js';
 import { dedicatedWorkerUrl, sharedWorkerUrl } from '../workerUrls.js';
@@ -69,6 +71,14 @@ export interface CreateDatabaseOptions<S extends CollectionSchema> {
    * Does not change default last-write-wins behaviour (not a CRDT resolver).
    */
   onConflict?: (conflict: Conflict) => void;
+  /**
+   * Decide what to do when the server has a newer version of a document that
+   * also has unsynced edits here. Without it the later write wins. With it,
+   * the server's version is always taken for documents without local edits.
+   */
+  resolveConflict?: ResolveConflict;
+  /** Sync timing, batching and cleanup. */
+  syncOptions?: SyncOptions;
 }
 
 export type ChangeEvent<T> = {
@@ -138,6 +148,11 @@ export interface DatabaseClient<S extends CollectionSchema> {
   getDiagnostics(): Promise<DatabaseDiagnostics>;
   /** Suspend automatic sync (debounce/backoff). `syncNow()` still runs. */
   pauseSync(): Promise<SyncStatus>;
+  /**
+   * Physically remove soft-deleted documents from this device and return how
+   * many. Deletes that are not synced yet are kept.
+   */
+  purgeDeleted(options?: { olderThanMs?: number }): Promise<number>;
   /** Resume automatic sync and schedule a near-immediate attempt when online. */
   resumeSync(): Promise<SyncStatus>;
   onSyncStatusChange(listener: (status: SyncStatus) => void): () => void;
@@ -174,6 +189,19 @@ function isFetchSyncConfig(remote: RemoteConfig): remote is FetchSyncConfig {
   return 'pullUrl' in remote && 'pushUrl' in remote;
 }
 
+/** Functions cannot be posted to a worker; relative URLs mean the page's. */
+function toWorkerConfig(config: FetchSyncConfig): SyncConfig {
+  const absolute = (url: string) => new URL(url, location.href).href;
+  return {
+    kind: 'fetch',
+    pullUrl: absolute(config.pullUrl),
+    pushUrl: absolute(config.pushUrl),
+    headers: config.headers,
+    eventsUrl: config.eventsUrl && absolute(config.eventsUrl),
+    dynamicHeaders: Boolean(config.getHeaders),
+  };
+}
+
 export async function createDatabase<S extends CollectionSchema>(
   options: CreateDatabaseOptions<S>,
 ): Promise<DatabaseClient<S>> {
@@ -191,12 +219,23 @@ export async function createDatabase<S extends CollectionSchema>(
   const remoteAdapter = options.remote && !isFetchSyncConfig(options.remote)
     ? options.remote
     : undefined;
-  const sync: SyncConfig | undefined =
+  const fetchConfig =
     options.remote && isFetchSyncConfig(options.remote)
-      ? { kind: 'fetch', ...options.remote }
-      : remoteAdapter
-        ? { kind: 'delegate' }
-        : undefined;
+      ? options.remote
+      : undefined;
+  const sync = fetchConfig
+    ? toWorkerConfig(fetchConfig)
+    : remoteAdapter
+      ? ({ kind: 'delegate' } as const)
+      : undefined;
+  const handlers = {
+    remote: remoteAdapter,
+    getHeaders: fetchConfig?.getHeaders,
+    resolveConflict: options.resolveConflict,
+    onConflict: options.onConflict,
+    syncOptions: options.syncOptions,
+    sync,
+  };
 
   const resolvedSharedWorker = options.sharedWorker ?? sharedWorkerUrl;
   const resolvedDedicatedWorker = options.dedicatedWorker ?? dedicatedWorkerUrl;
@@ -207,18 +246,14 @@ export async function createDatabase<S extends CollectionSchema>(
       dbName: options.dbName,
       schema: options.schema,
       sharedWorkerUrl: resolvedSharedWorker,
-      remote: remoteAdapter,
-      sync,
-      onConflict: options.onConflict,
+      ...handlers,
     });
   } else {
     bridge = await connectDedicatedWorker({
       dbName: options.dbName,
       schema: options.schema,
       dedicatedWorkerUrl: resolvedDedicatedWorker,
-      remote: remoteAdapter,
-      sync,
-      onConflict: options.onConflict,
+      ...handlers,
     });
     if (fallback === 'broadcast-channel') {
       console.warn(
@@ -479,6 +514,13 @@ function createClientFromBridge<S extends CollectionSchema>(
         online: status.online,
         paused: status.paused,
       } satisfies DatabaseDiagnostics;
+    },
+
+    async purgeDeleted({ olderThanMs = 0 } = {}) {
+      return bridge.call({
+        type: 'purgeDeleted',
+        olderThanMs,
+      }) as Promise<number>;
     },
 
     async pauseSync() {

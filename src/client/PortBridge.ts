@@ -9,7 +9,12 @@ import type {
   WorkerResponse,
 } from '../shared/protocol.js';
 import { createRequestId, isWorkerEvent, isWorkerResponse } from '../shared/protocol.js';
-import type { Conflict, RemoteSyncAdapter } from '../sync/RemoteSyncAdapter.js';
+import type {
+  Conflict,
+  FetchSyncConfig,
+  RemoteSyncAdapter,
+  ResolveConflict,
+} from '../sync/RemoteSyncAdapter.js';
 
 export type EventListener = (event: WorkerEvent) => void;
 
@@ -18,6 +23,8 @@ export type OnConflictHandler = (conflict: Conflict) => void;
 export interface PortBridgeOptions {
   timeoutMs?: number;
   remote?: RemoteSyncAdapter;
+  getHeaders?: FetchSyncConfig['getHeaders'];
+  resolveConflict?: ResolveConflict;
   onConflict?: OnConflictHandler;
 }
 
@@ -41,16 +48,15 @@ export class PortBridge {
   private paused = false;
   private reconnecting: Promise<void> | null = null;
   private readonly timeoutMs: number;
-  private readonly remote?: RemoteSyncAdapter;
-  private readonly onConflict?: OnConflictHandler;
+  private readonly handlers: PortBridgeOptions;
+  private stopListening: (() => void) | null = null;
 
   constructor(
     private port: MessagePort,
     options: PortBridgeOptions = {},
   ) {
     this.timeoutMs = options.timeoutMs ?? 30_000;
-    this.remote = options.remote;
-    this.onConflict = options.onConflict;
+    this.handlers = options;
     this.port.start();
     this.port.onmessage = (event: MessageEvent<PortMessage>) => {
       void this.handleMessage(event.data);
@@ -187,6 +193,7 @@ export class PortBridge {
     }
     this.pending.clear();
     this.eventListeners.clear();
+    this.listenForRemoteChanges(false);
     for (const listener of this.closeListeners) listener();
     this.closeListeners.clear();
     try {
@@ -205,6 +212,7 @@ export class PortBridge {
     if (isWorkerEvent(data)) {
       if (data.kind === 'hello') {
         if (this.greeted && !this.closed) {
+          this.listenForRemoteChanges(false); // the new worker picks a leader
           this.failLostRequests();
           this.reconnect().catch(() => undefined); // the next call retries
         }
@@ -214,12 +222,16 @@ export class PortBridge {
       if (data.kind === 'syncStatus') {
         this.paused = data.status.paused;
       }
-      if (data.kind === 'sync:pull' || data.kind === 'sync:push') {
+      if (data.kind === 'sync:live') {
+        this.listenForRemoteChanges(data.active);
+        return;
+      }
+      if (isSyncDelegateRequest(data)) {
         await this.handleSyncDelegate(data);
         return;
       }
       if (data.kind === 'conflict') {
-        this.onConflict?.(data.conflict);
+        this.handlers.onConflict?.(data.conflict);
       }
       for (const listener of this.eventListeners) {
         listener(data);
@@ -257,39 +269,71 @@ export class PortBridge {
     waiter.resolve(response.data);
   }
 
+  /** Only the leader tab listens, so the server gets one subscription. */
+  private listenForRemoteChanges(active: boolean): void {
+    this.stopListening?.();
+    this.stopListening = null;
+    const { remote } = this.handlers;
+    if (!active || !remote?.subscribe) return;
+    const onChange = () => {
+      this.call({ type: 'remoteChanged' }).catch(() => undefined);
+    };
+    this.stopListening = remote.subscribe(onChange);
+    onChange(); // changes may have been missed while nobody listened
+  }
+
   private async handleSyncDelegate(
     request: SyncDelegateRequest,
   ): Promise<void> {
-    if (!this.remote) {
-      this.sendSyncError(request, 'This tab has no remote adapter');
-      return;
-    }
-
     try {
-      if (request.kind === 'sync:pull') {
-        const result = await this.remote.pull(request.cursor);
-        this.port.postMessage({
-          kind: 'sync:pull:result',
-          requestId: request.requestId,
-          changes: result.changes,
-          nextCursor: result.nextCursor,
-        } satisfies SyncDelegateResponse);
-      } else {
-        const result = await this.remote.push(request.ops);
-        // Conflicts are delivered via worker `conflict` events (RemoteSync.emitConflict).
-        this.port.postMessage({
-          kind: 'sync:push:result',
-          requestId: request.requestId,
-          applied: result.applied,
-          conflicts: result.conflicts,
-        } satisfies SyncDelegateResponse);
-      }
+      this.port.postMessage(await this.runDelegate(request));
     } catch (err) {
       this.sendSyncError(
         request,
         err instanceof Error ? err.message : 'Sync delegate failed',
       );
     }
+  }
+
+  private async runDelegate(
+    request: SyncDelegateRequest,
+  ): Promise<SyncDelegateResponse> {
+    const { requestId } = request;
+    const { remote, getHeaders, resolveConflict } = this.handlers;
+    switch (request.kind) {
+      case 'sync:pull': {
+        if (!remote) break;
+        const { changes, nextCursor, hasMore } = await remote.pull(
+          request.cursor,
+        );
+        return {
+          kind: 'sync:pull:result',
+          requestId,
+          changes,
+          nextCursor,
+          hasMore,
+        };
+      }
+      case 'sync:push': {
+        if (!remote) break;
+        // Conflicts are delivered via worker `conflict` events (RemoteSync.emitConflict).
+        const { applied, conflicts } = await remote.push(request.ops);
+        return { kind: 'sync:push:result', requestId, applied, conflicts };
+      }
+      case 'sync:headers': {
+        if (!getHeaders) break;
+        const headers = await getHeaders({
+          unauthorized: request.unauthorized,
+        });
+        return { kind: 'sync:headers:result', requestId, headers };
+      }
+      case 'sync:resolve': {
+        if (!resolveConflict) break;
+        const resolution = await resolveConflict(request.conflict);
+        return { kind: 'sync:resolve:result', requestId, resolution };
+      }
+    }
+    throw new Error(`This tab has no handler for ${request.kind}`);
   }
 
   private sendSyncError(request: SyncDelegateRequest, message: string): void {
@@ -299,4 +343,13 @@ export class PortBridge {
       message,
     } satisfies SyncDelegateResponse);
   }
+}
+
+function isSyncDelegateRequest(event: WorkerEvent): event is SyncDelegateRequest {
+  return (
+    event.kind === 'sync:pull' ||
+    event.kind === 'sync:push' ||
+    event.kind === 'sync:headers' ||
+    event.kind === 'sync:resolve'
+  );
 }

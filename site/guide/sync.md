@@ -59,6 +59,19 @@ remote: {
 }
 ```
 
+## Beyond the basics
+
+| Need | Option |
+|------|--------|
+| Tokens that expire | `remote.getHeaders({ unauthorized })`: called before each request, and again after a `401` |
+| Remote changes right away | `remote.eventsUrl` (server-sent events) or `subscribe(onChange)` in an adapter |
+| Your own merge rules | `resolveConflict({ local, remote })` returns `'local'`, `'remote'` or a merged document |
+| Batching, timing, cleanup | `syncOptions` |
+
+Several pending edits to one document are pushed as the latest one; `syncOptions.coalesce: false` turns this off.
+
+Full guide with examples: [docs/sync.md](https://github.com/profyt/jubilant-journey/blob/main/docs/sync.md). Ready server on Hono and Postgres: [examples/sync-server](https://github.com/profyt/jubilant-journey/tree/main/examples/sync-server). To check your own server: `npx worker-sync-db-conformance --help`.
+
 ## Backend contract
 
 ### Push request body
@@ -110,7 +123,8 @@ Applied `opId`s are removed from the local queue. Optional push `conflicts` trig
       }
     }
   ],
-  "nextCursor": "cursor-token-or-null"
+  "nextCursor": "cursor-token-or-null",
+  "hasMore": false
 }
 ```
 

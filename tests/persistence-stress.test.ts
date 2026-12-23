@@ -41,20 +41,16 @@ describe('persistence stress', () => {
     }
     expect(await engine.getPendingOps()).toHaveLength(N);
 
-    const applied = (await engine.getPendingOps()).map((o) => o.opId);
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn()
-        .mockResolvedValueOnce({
-          ok: true,
-          json: async () => ({ applied }),
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          json: async () => ({ changes: [], nextCursor: 'c-large' }),
-        }),
-    );
+    const batches: number[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: { body?: string }) => ({
+      ok: true,
+      json: async () => {
+        if (url !== '/api/push') return { changes: [], nextCursor: 'c-large' };
+        const { ops } = JSON.parse(init.body!) as { ops: Array<{ opId: string }> };
+        batches.push(ops.length);
+        return { applied: ops.map((o) => o.opId) };
+      },
+    }));
 
     remoteSync.setConfig({
       kind: 'fetch',
@@ -65,6 +61,7 @@ describe('persistence stress', () => {
     const status = await remoteSync.syncNow();
     expect(status.lastError).toBeNull();
     expect(await engine.getPendingOps()).toHaveLength(0);
+    expect(batches).toEqual([100, 100, 100, 100, 100]);
     expect(await engine.getCursor()).toBe('c-large');
     expect(await engine.count({ collection: 'items' })).toBe(N);
   });
