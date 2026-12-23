@@ -1,6 +1,6 @@
 # Schema migrations & semver checklist
 
-worker-sync-db versions the IndexedDB database from a **hash of the schema** (`computeSchemaVersion`). On `connect`, compatible changes upgrade automatically; incompatible ones throw `SchemaMismatch`.
+On `connect`, worker-sync-db compares the stored collections and indexes with your schema. If any are missing, it raises the IndexedDB version by one and adds them. Compatible changes upgrade automatically; incompatible ones throw `SchemaMismatch`.
 
 Conflicts remain **last-write-wins** on `_updatedAt` / `_version` — not CRDT.
 
@@ -10,7 +10,7 @@ Conflicts remain **last-write-wins** on `_updatedAt` / `_version` — not CRDT.
 |--------|------|----------------|
 | Add a collection | Compatible | New object store created on upgrade |
 | Add an index | Compatible | Index created on existing store |
-| Remove a collection | Compatible | Store deleted on upgrade |
+| Remove a collection | Compatible | Stored data is kept but no longer used (upgrades only add, so an older open tab cannot drop newer collections) |
 | Change `keyPath` | **Breaking** | `SchemaMismatch` — use new `dbName` or wipe |
 | Change an index’s key path | **Breaking** | `SchemaMismatch` |
 | Rename a collection | **Breaking** | Treated as remove + add (data not moved) |

@@ -3,6 +3,7 @@ import type { CollectionSchema } from '../shared/schema.js';
 import { DatabaseError } from '../shared/errors.js';
 import type { RemoteSyncAdapter } from '../sync/RemoteSyncAdapter.js';
 import { PortBridge, type OnConflictHandler } from './PortBridge.js';
+import { holdPresenceLock } from './presenceLock.js';
 import { resolveWorkerScriptUrl } from './resolveWorkerScriptUrl.js';
 
 export interface SharedWorkerBridgeOptions {
@@ -57,13 +58,17 @@ export async function connectSharedWorker(
     options.sync ??
     (options.remote ? { kind: 'delegate' } : undefined);
 
+  const presence = await holdPresenceLock(options.dbName);
+  if (presence) bridge.onClose(presence.release);
+
   await Promise.race([
-    bridge.call({
+    bridge.connect({
       type: 'connect',
       dbName: options.dbName,
       schema: options.schema,
       syncCapable: Boolean(options.remote),
       sync: syncConfig,
+      lockName: presence?.name,
     }),
     workerError,
   ]);

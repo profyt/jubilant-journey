@@ -52,6 +52,8 @@ export type WorkerRequest = {
       schema: CollectionSchema;
       syncCapable?: boolean;
       sync?: SyncConfig;
+      /** Web Lock held by the tab; the worker acquires it once the tab is gone. */
+      lockName?: string;
     }
   | { type: 'disconnect' }
   | { type: 'get'; collection: string; id: string }
@@ -119,6 +121,9 @@ export type ConflictEventPayload = {
   conflict: import('../sync/RemoteSyncAdapter.js').Conflict;
 };
 
+/** First message on a port. A second one means the worker was restarted. */
+export type HelloEventPayload = { kind: 'hello' };
+
 export type SyncDelegateRequest =
   | { kind: 'sync:pull'; requestId: string; cursor: string | null }
   | { kind: 'sync:push'; requestId: string; ops: PendingOp[] };
@@ -135,12 +140,14 @@ export type SyncDelegateResponse =
       requestId: string;
       applied: string[];
       conflicts?: Array<{ opId: string; reason: string }>;
-    };
+    }
+  | { kind: 'sync:error'; requestId: string; message: string };
 
 export type WorkerEvent =
   | ChangeEventPayload
   | SyncStatusEventPayload
   | ConflictEventPayload
+  | HelloEventPayload
   | SyncDelegateRequest;
 
 export type PortMessage = WorkerRequest | WorkerResponse | WorkerEvent | SyncDelegateResponse;
@@ -159,7 +166,8 @@ export function isWorkerEvent(msg: PortMessage): msg is WorkerEvent {
   return (
     kind !== 'response' &&
     kind !== 'sync:pull:result' &&
-    kind !== 'sync:push:result'
+    kind !== 'sync:push:result' &&
+    kind !== 'sync:error'
   );
 }
 

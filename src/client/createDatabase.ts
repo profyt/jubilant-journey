@@ -458,7 +458,8 @@ function createClientFromBridge<S extends CollectionSchema>(
 
     close() {
       broadcaster?.close();
-      void bridge.call({ type: 'disconnect' });
+      // bridge.close() rejects in-flight calls, including this one.
+      bridge.call({ type: 'disconnect' }).catch(() => undefined);
       bridge.close();
     },
   };

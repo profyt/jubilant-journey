@@ -38,7 +38,7 @@ Tab A ──put──► SharedWorker ──IDB write──► response to Tab A
 
 ## Версионирование схемы
 
-`computeSchemaVersion(schema)` хеширует имена коллекций, key path и индексы в целое число — версию IndexedDB. Смена схемы запускает `upgrade` и создаёт новые индексы/store.
+При `connect` движок сравнивает сохранённые коллекции и индексы со схемой. Если чего-то не хватает, он увеличивает версию IndexedDB на единицу и создаёт недостающее. Обновление никогда не удаляет store.
 
 Все вкладки с одним `dbName` должны использовать одинаковую JSON-форму схемы, иначе `connect` вернёт `SchemaMismatch`.
 
@@ -48,6 +48,6 @@ Tab A ──put──► SharedWorker ──IDB write──► response to Tab A
 
 1. Первый способный клиент становится sync leader.
 2. `RemoteSync` шлёт `sync:pull` / `sync:push` только на порт leader.
-3. Если leader отключается, роль переходит к следующему клиенту с `syncCapable`.
+3. Если leader отключается, закрывается или падает, роль переходит к следующему клиенту с `syncCapable`.
 
 В fetch-режиме HTTP идёт внутри worker; в delegate-режиме HTTP выполняется на leader-вкладке.

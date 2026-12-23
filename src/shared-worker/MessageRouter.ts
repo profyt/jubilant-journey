@@ -15,6 +15,8 @@ import type { RemoteSync } from './RemoteSync.js';
 export class MessageRouter {
   private initialized = false;
   private dbName: string | null = null;
+  /** Clients that sent `connect` to this worker instance. */
+  private readonly connected = new Set<string>();
 
   constructor(
     private readonly db: DbEngine,
@@ -29,6 +31,7 @@ export class MessageRouter {
     port.onmessage = (event: MessageEvent<PortMessage>) => {
       void this.handleMessage(clientId, port, event.data);
     };
+    port.postMessage({ kind: 'hello' });
   }
 
   private async handleMessage(
@@ -44,7 +47,9 @@ export class MessageRouter {
       data &&
       typeof data === 'object' &&
       'kind' in data &&
-      (data.kind === 'sync:pull:result' || data.kind === 'sync:push:result')
+      (data.kind === 'sync:pull:result' ||
+        data.kind === 'sync:push:result' ||
+        data.kind === 'sync:error')
     ) {
       this.remoteSync.handleDelegateResponse(data as SyncDelegateResponse);
       return;
@@ -88,6 +93,10 @@ export class MessageRouter {
   ): Promise<WorkerResponse> {
     const { requestId } = request;
 
+    if (request.type !== 'connect' && !this.connected.has(clientId)) {
+      return this.fail(requestId, 'NotConnected', 'Client is not connected');
+    }
+
     switch (request.type) {
       case 'connect': {
         if (this.initialized && this.dbName !== request.dbName) {
@@ -110,6 +119,7 @@ export class MessageRouter {
         await this.db.init(request.dbName, request.schema);
         this.dbName = request.dbName;
         this.initialized = true;
+        this.connected.add(clientId);
 
         const client = this.registry.get(clientId);
         if (client && request.syncCapable) {
@@ -117,6 +127,10 @@ export class MessageRouter {
           if (!this.registry.getSyncLeader()) {
             this.registry.claimSyncLeader(clientId);
           }
+        }
+
+        if (request.lockName) {
+          this.watchPresence(clientId, request.lockName);
         }
 
         if (request.sync) {
@@ -139,7 +153,7 @@ export class MessageRouter {
       }
 
       case 'disconnect': {
-        this.registry.unregister(clientId);
+        this.dropClient(clientId);
         return { kind: 'response', requestId, ok: true, data: null };
       }
 
@@ -376,6 +390,20 @@ export class MessageRouter {
         return this.fail(requestId, 'InvalidRequest', 'Unknown request type');
       }
     }
+  }
+
+  private dropClient(clientId: string): void {
+    this.connected.delete(clientId);
+    this.registry.unregister(clientId);
+    this.remoteSync.handleClientGone(clientId);
+  }
+
+  /** The lock is granted to us only after the tab closed or crashed. */
+  private watchPresence(clientId: string, lockName: string): void {
+    if (typeof navigator === 'undefined' || !navigator.locks) return;
+    navigator.locks
+      .request(lockName, () => this.dropClient(clientId))
+      .catch(() => undefined);
   }
 
   private fail(

@@ -34,10 +34,13 @@ export class RemoteSync {
 
   private syncConfig: SyncConfig | null = null;
   private syncing = false;
+  /** A sync was requested while one was running. */
+  private rerun: { force: boolean } | null = null;
   private onConflict?: (conflict: Conflict) => void;
   private readonly delegateWaiters = new Map<
     string,
     {
+      clientId: string;
       resolve: (value: SyncDelegateResponse) => void;
       reject: (error: Error) => void;
       timer: ReturnType<typeof setTimeout>;
@@ -150,7 +153,21 @@ export class RemoteSync {
     if (!waiter) return;
     clearTimeout(waiter.timer);
     this.delegateWaiters.delete(msg.requestId);
+    if (msg.kind === 'sync:error') {
+      waiter.reject(new Error(msg.message));
+      return;
+    }
     waiter.resolve(msg);
+  }
+
+  /** Fail requests sent to a closed tab now instead of waiting for a timeout. */
+  handleClientGone(clientId: string): void {
+    for (const [requestId, waiter] of this.delegateWaiters) {
+      if (waiter.clientId !== clientId) continue;
+      clearTimeout(waiter.timer);
+      this.delegateWaiters.delete(requestId);
+      waiter.reject(new Error('Sync leader disconnected'));
+    }
   }
 
   /**
@@ -200,7 +217,7 @@ export class RemoteSync {
     return this.runSync({ force: true });
   }
 
-  private armTimer(delayMs: number): void {
+  private armTimer(delayMs: number, force = false): void {
     if (this.scheduleTimer !== null) {
       clearTimeout(this.scheduleTimer);
       this.scheduleTimer = null;
@@ -211,7 +228,7 @@ export class RemoteSync {
     this.scheduleTimer = setTimeout(() => {
       this.scheduleTimer = null;
       this.status.nextSyncAt = null;
-      void this.runSync({ force: false });
+      void this.runSync({ force });
     }, delayMs);
   }
 
@@ -230,6 +247,7 @@ export class RemoteSync {
 
   private async runSync(options: { force: boolean }): Promise<SyncStatus> {
     if (this.syncing) {
+      this.rerun = { force: options.force || Boolean(this.rerun?.force) };
       return this.getStatus();
     }
     if (!this.syncConfig) {
@@ -241,6 +259,8 @@ export class RemoteSync {
     }
 
     this.syncing = true;
+    this.rerun = null;
+    let succeeded = false;
     try {
       if (this.syncConfig.kind === 'fetch') {
         await this.syncWithFetch(this.syncConfig);
@@ -250,6 +270,7 @@ export class RemoteSync {
       this.status.lastSyncAt = Date.now();
       this.status.lastError = null;
       this.failureAttempt = 0;
+      succeeded = true;
     } catch (err) {
       this.status.lastError =
         err instanceof Error ? err.message : 'Sync failed';
@@ -258,8 +279,20 @@ export class RemoteSync {
     } finally {
       this.syncing = false;
       await this.refreshPendingCount();
+      this.runMissedSync(succeeded);
     }
     return this.getStatus();
+  }
+
+  /** Push writes that arrived mid-sync. After a failure, backoff covers them. */
+  private runMissedSync(succeeded: boolean): void {
+    const missed = this.rerun;
+    this.rerun = null;
+    if (!missed || !succeeded || this.status.pending === this.status.failed) {
+      return;
+    }
+    if (!missed.force && (this.status.paused || !this.status.online)) return;
+    this.armTimer(0, missed.force);
   }
 
   private scheduleBackoff(): void {
@@ -320,7 +353,7 @@ export class RemoteSync {
   private async syncWithDelegate(): Promise<void> {
     const leader = this.registry.getSyncLeader();
     if (!leader) {
-      return;
+      throw new Error('No open tab can run the remote adapter');
     }
 
     const pending = await this.db.getPendingOps();
@@ -429,10 +462,12 @@ export class RemoteSync {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.delegateWaiters.delete(request.requestId);
+        this.registry.rotateSyncLeader(leaderClientId);
         reject(new Error('Sync delegate timeout'));
       }, 30_000);
 
       this.delegateWaiters.set(request.requestId, {
+        clientId: leaderClientId,
         resolve: (msg) => {
           try {
             resolve(parse(msg));

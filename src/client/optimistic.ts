@@ -16,8 +16,9 @@ export function isTempId(id: string, prefix = 'tmp'): boolean {
 }
 
 /**
- * Write locally first, then run `action`. On failure, soft-delete the local
- * doc (best-effort) and rethrow. Does not change remote LWW / sync-queue
+ * Write locally first, then run `action`. On failure, roll back
+ * (best-effort) and rethrow: an update restores the previous doc, a create is
+ * soft-deleted. A doc edited again meanwhile is left alone. Does not change remote LWW / sync-queue
  * semantics — use for UI rollback around your own network call.
  *
  * @example
@@ -37,13 +38,22 @@ export async function withOptimisticPut<
   doc: DocInput<S, C>,
   action: (saved: InferDoc<S, C>) => Promise<void>,
 ): Promise<InferDoc<S, C>> {
+  const previous = await db.get(collection, doc.id);
   const saved = await db.put(collection, doc);
   try {
     await action(saved);
     return saved;
   } catch (err) {
     try {
-      await db.delete(collection, saved.id);
+      const current = await db.get(collection, saved.id);
+      const untouched =
+        current?._version === saved._version &&
+        current?._updatedAt === saved._updatedAt;
+      if (untouched && previous) {
+        await db.put(collection, previous);
+      } else if (untouched) {
+        await db.delete(collection, saved.id);
+      }
     } catch {
       // best-effort rollback
     }

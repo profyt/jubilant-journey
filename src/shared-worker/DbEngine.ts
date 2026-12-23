@@ -1,10 +1,10 @@
-import { openDB, type IDBPDatabase } from 'idb';
+import { openDB, unwrap, type IDBPDatabase } from 'idb';
 import { dbError } from '../shared/errors.js';
 import type { DocumentMeta } from '../shared/meta.js';
 import { withMeta, withSoftDelete } from '../shared/meta.js';
 import {
   computeSchemaVersion,
-  schemasEqual,
+  mergeSchemas,
   toIDBKeyRange,
   type CollectionSchema,
   type IDBKeyRangeInit,
@@ -20,104 +20,221 @@ export interface WriteOptions {
 const META_STORE = '_meta';
 const SYNC_QUEUE_STORE = 'sync_queue';
 const CURSOR_KEY = 'sync_cursor';
+const OP_SEQ_KEY = 'op_seq';
+const MAX_OPEN_ATTEMPTS = 10;
 
 type AppDB = IDBPDatabase<Record<string, unknown>>;
+
+interface WritableStore {
+  get(key: string): Promise<unknown>;
+  put(value: unknown): Promise<unknown>;
+}
+
+/** Ops queued before `seq` existed sort first, by document time. */
+function comparePendingOps(a: PendingOp, b: PendingOp): number {
+  if (a.seq !== undefined && b.seq !== undefined) return a.seq - b.seq;
+  if (a.seq !== undefined) return 1;
+  if (b.seq !== undefined) return -1;
+  return (
+    a.doc._updatedAt - b.doc._updatedAt || a.doc._version - b.doc._version
+  );
+}
+
+/**
+ * True when stores or indexes from `schema` are missing in `db`.
+ * Throws `SchemaMismatch` when an existing key path differs.
+ */
+function needsUpgrade(db: AppDB, schema: CollectionSchema): boolean {
+  let missing =
+    !db.objectStoreNames.contains(META_STORE) ||
+    !db.objectStoreNames.contains(SYNC_QUEUE_STORE);
+  for (const [name, def] of Object.entries(schema)) {
+    if (!db.objectStoreNames.contains(name)) {
+      missing = true;
+      continue;
+    }
+    const store = db.transaction(name).store;
+    if (store.keyPath !== def.keyPath) {
+      throw dbError(
+        'SchemaMismatch',
+        `Collection "${name}" is stored with keyPath "${String(store.keyPath)}", schema has "${def.keyPath}"`,
+      );
+    }
+    for (const [indexName, keyPath] of Object.entries(def.indexes ?? {})) {
+      if (!store.indexNames.contains(indexName)) {
+        missing = true;
+      } else if (store.index(indexName).keyPath !== keyPath) {
+        throw dbError(
+          'SchemaMismatch',
+          `Index "${name}.${indexName}" is stored with a different keyPath than "${keyPath}"`,
+        );
+      }
+    }
+  }
+  return missing;
+}
 
 export class DbEngine {
   private db: AppDB | null = null;
   private schema: CollectionSchema | null = null;
   private dbName: string | null = null;
 
-  async init(dbName: string, schema: CollectionSchema): Promise<void> {
-    if (
-      this.db &&
-      this.dbName === dbName &&
-      this.schema &&
-      schemasEqual(this.schema, schema)
-    ) {
-      return;
+  /** Serializes init / reopen so callers never see a half-open database. */
+  private initChain: Promise<void> = Promise.resolve();
+
+  init(dbName: string, schema: CollectionSchema): Promise<void> {
+    const run = this.initChain.then(() => this.doInit(dbName, schema));
+    this.initChain = run.catch(() => undefined);
+    return run;
+  }
+
+  private async doInit(
+    dbName: string,
+    schema: CollectionSchema,
+  ): Promise<void> {
+    let target = schema;
+    if (this.schema && this.dbName === dbName) {
+      // Tabs on an older schema share this engine: keep serving the union.
+      target = mergeSchemas(this.schema, schema);
+      if (this.db && !needsUpgrade(this.db, target)) {
+        this.schema = target;
+        return;
+      }
     }
 
-    // Re-open when schema evolves (IDB version is derived from schema hash).
     if (this.db) {
       this.db.close();
       this.db = null;
     }
 
+    const db = await this.open(dbName, target);
+    this.db = db;
     this.dbName = dbName;
-    this.schema = schema;
-    const version = computeSchemaVersion(schema);
+    this.schema = target;
 
-    this.db = (await openDB(dbName, version, {
-      upgrade(db, oldVersion, newVersion, transaction) {
-        void oldVersion;
-        void newVersion;
-        if (!db.objectStoreNames.contains(META_STORE)) {
-          db.createObjectStore(META_STORE, { keyPath: 'key' });
-        }
-        if (!db.objectStoreNames.contains(SYNC_QUEUE_STORE)) {
-          db.createObjectStore(SYNC_QUEUE_STORE, { keyPath: 'opId' });
-        }
+    // Persist schema snapshot for diagnostics / future workers.
+    await db.put(META_STORE, {
+      key: 'schema',
+      value: target,
+      schemaVersion: computeSchemaVersion(target),
+    });
+  }
 
+  /**
+   * Open at whatever version exists, then bump by one only if stores or indexes
+   * are missing. IndexedDB versions must grow, so they cannot be a schema hash.
+   */
+  private async open(
+    dbName: string,
+    schema: CollectionSchema,
+  ): Promise<AppDB> {
+    let version: number | undefined;
+    for (let attempt = 0; attempt < MAX_OPEN_ATTEMPTS; attempt++) {
+      let db: AppDB;
+      try {
+        db = await this.openAt(dbName, version, schema);
+      } catch (err) {
+        // Another tab upgraded first: re-read the current version.
+        if ((err as { name?: string } | null)?.name === 'VersionError') {
+          version = undefined;
+          continue;
+        }
+        throw err;
+      }
+      try {
+        if (!needsUpgrade(db, schema)) return db;
+      } catch (err) {
+        db.close();
+        throw err;
+      }
+      version = db.version + 1;
+      db.close();
+    }
+    throw dbError('StorageError', `Could not upgrade database "${dbName}"`);
+  }
+
+  private async openAt(
+    dbName: string,
+    version: number | undefined,
+    schema: CollectionSchema,
+  ): Promise<AppDB> {
+    const db = (await openDB(dbName, version, {
+      upgrade(upgradeDb, _oldVersion, _newVersion, transaction) {
+        if (!upgradeDb.objectStoreNames.contains(META_STORE)) {
+          upgradeDb.createObjectStore(META_STORE, { keyPath: 'key' });
+        }
+        if (!upgradeDb.objectStoreNames.contains(SYNC_QUEUE_STORE)) {
+          upgradeDb.createObjectStore(SYNC_QUEUE_STORE, { keyPath: 'opId' });
+        }
+        // Additive only: a tab still running an older schema must not be able
+        // to drop collections it does not know about.
         for (const [storeName, def] of Object.entries(schema)) {
-          if (!db.objectStoreNames.contains(storeName)) {
-            const store = db.createObjectStore(storeName, {
-              keyPath: def.keyPath,
-            });
-            for (const [indexName, keyPath] of Object.entries(
-              def.indexes ?? {},
-            )) {
+          const store = upgradeDb.objectStoreNames.contains(storeName)
+            ? transaction.objectStore(storeName)
+            : upgradeDb.createObjectStore(storeName, { keyPath: def.keyPath });
+          for (const [indexName, keyPath] of Object.entries(
+            def.indexes ?? {},
+          )) {
+            if (!store.indexNames.contains(indexName)) {
               store.createIndex(indexName, keyPath);
             }
-          } else {
-            const store = transaction.objectStore(storeName);
-            for (const [indexName, keyPath] of Object.entries(
-              def.indexes ?? {},
-            )) {
-              if (!store.indexNames.contains(indexName)) {
-                store.createIndex(indexName, keyPath);
-              }
-            }
-          }
-        }
-
-        const existingStores = [...db.objectStoreNames];
-        for (const name of existingStores) {
-          if (
-            name !== META_STORE &&
-            name !== SYNC_QUEUE_STORE &&
-            !(name in schema)
-          ) {
-            db.deleteObjectStore(name);
           }
         }
       },
+      blocked() {
+        console.warn(
+          `[worker-sync-db] Upgrade of "${dbName}" is waiting for another tab to close its connection.`,
+        );
+      },
+      blocking: (_current, _blocked, event) => {
+        // Let the other tab upgrade; the next operation reopens the database.
+        const connection = event.target as IDBDatabase;
+        connection.close();
+        if (this.db && unwrap(this.db) === connection) this.db = null;
+      },
+      terminated: () => {
+        this.db = null;
+      },
     })) as AppDB;
-
-    // Persist schema snapshot for diagnostics / future workers.
-    await this.db.put(META_STORE, {
-      key: 'schema',
-      value: schema,
-      schemaVersion: version,
-    });
+    return db;
   }
 
   getSchema(): CollectionSchema | null {
     return this.schema;
   }
 
-  private requireDb(): AppDB {
+  private async requireDb(): Promise<AppDB> {
+    await this.initChain;
+    if (!this.db && this.dbName && this.schema) {
+      await this.init(this.dbName, this.schema);
+    }
     if (!this.db) {
       throw dbError('NotConnected', 'Database not initialized');
     }
     return this.db;
   }
 
+  /** Append ops to the sync queue, numbered in write order, inside `tx`. */
+  private async enqueueOps(
+    queue: WritableStore,
+    meta: WritableStore,
+    ops: PendingOp[],
+  ): Promise<void> {
+    if (ops.length === 0) return;
+    const row = (await meta.get(OP_SEQ_KEY)) as { value: number } | undefined;
+    let seq = row?.value ?? 0;
+    for (const op of ops) {
+      op.seq = ++seq;
+      await queue.put(op);
+    }
+    await meta.put({ key: OP_SEQ_KEY, value: seq });
+  }
+
   async get(
     collection: string,
     id: string,
   ): Promise<(DocumentMeta & Record<string, unknown>) | null> {
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const doc = (await db.get(collection, id)) as
       | (DocumentMeta & Record<string, unknown>)
       | undefined;
@@ -134,7 +251,7 @@ export class DbEngine {
     limit?: number;
     includeDeleted?: boolean;
   }): Promise<(DocumentMeta & Record<string, unknown>)[]> {
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const { collection, index, range, limit, includeDeleted } = options;
     const store = db.transaction(collection).store;
     const source = index ? store.index(index) : store;
@@ -162,7 +279,7 @@ export class DbEngine {
     range?: IDBKeyRangeInit;
     includeDeleted?: boolean;
   }): Promise<number> {
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const { collection, index, range, includeDeleted } = options;
     const store = db.transaction(collection).store;
     const source = index ? store.index(index) : store;
@@ -191,31 +308,8 @@ export class DbEngine {
     doc: DocumentMeta & Record<string, unknown>;
     op: PendingOp | null;
   }> {
-    const enqueueSync = options.enqueueSync !== false;
-    const db = this.requireDb();
-    const existing = (await db.get(collection, payload.id)) as
-      | (DocumentMeta & Record<string, unknown>)
-      | undefined;
-    const doc = withMeta(payload.id, payload, existing ?? null);
-    const op: PendingOp | null = enqueueSync
-      ? {
-          opId: crypto.randomUUID(),
-          collection,
-          doc,
-          kind: 'put',
-        }
-      : null;
-
-    if (enqueueSync && op) {
-      const tx = db.transaction([collection, SYNC_QUEUE_STORE], 'readwrite');
-      await tx.objectStore(collection).put(doc);
-      await tx.objectStore(SYNC_QUEUE_STORE).put(op);
-      await tx.done;
-    } else {
-      await db.put(collection, doc);
-    }
-
-    return { doc, op };
+    const [result] = await this.putMany(collection, [payload], options);
+    return result!;
   }
 
   async delete(
@@ -227,31 +321,32 @@ export class DbEngine {
     op: PendingOp | null;
   } | null> {
     const enqueueSync = options.enqueueSync !== false;
-    const db = this.requireDb();
-    const existing = (await db.get(collection, id)) as
+    const db = await this.requireDb();
+    const tx = db.transaction(
+      enqueueSync ? [collection, SYNC_QUEUE_STORE, META_STORE] : [collection],
+      'readwrite',
+    );
+    const store = tx.objectStore(collection);
+    const existing = (await store.get(id)) as
       | (DocumentMeta & Record<string, unknown>)
       | undefined;
     if (!existing) {
+      await tx.done;
       return null;
     }
     const doc = withSoftDelete(existing);
     const op: PendingOp | null = enqueueSync
-      ? {
-          opId: crypto.randomUUID(),
-          collection,
-          doc,
-          kind: 'delete',
-        }
+      ? { opId: crypto.randomUUID(), collection, doc, kind: 'delete' }
       : null;
-
-    if (enqueueSync && op) {
-      const tx = db.transaction([collection, SYNC_QUEUE_STORE], 'readwrite');
-      await tx.objectStore(collection).put(doc);
-      await tx.objectStore(SYNC_QUEUE_STORE).put(op);
-      await tx.done;
-    } else {
-      await db.put(collection, doc);
+    await store.put(doc);
+    if (op) {
+      await this.enqueueOps(
+        tx.objectStore(SYNC_QUEUE_STORE),
+        tx.objectStore(META_STORE),
+        [op],
+      );
     }
+    await tx.done;
 
     return { doc, op };
   }
@@ -273,9 +368,9 @@ export class DbEngine {
       return [];
     }
     const enqueueSync = options.enqueueSync !== false;
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const storeNames = enqueueSync
-      ? [collection, SYNC_QUEUE_STORE]
+      ? [collection, SYNC_QUEUE_STORE, META_STORE]
       : [collection];
     const tx = db.transaction(storeNames, 'readwrite');
     const store = tx.objectStore(collection);
@@ -300,12 +395,16 @@ export class DbEngine {
             }
           : null;
       await store.put(doc);
-      if (op && queue) {
-        await queue.put(op);
-      }
       results.push({ doc, op });
     }
 
+    if (queue) {
+      await this.enqueueOps(
+        queue,
+        tx.objectStore(META_STORE),
+        results.flatMap((r) => (r.op ? [r.op] : [])),
+      );
+    }
     await tx.done;
     return results;
   }
@@ -327,9 +426,9 @@ export class DbEngine {
       return [];
     }
     const enqueueSync = options.enqueueSync !== false;
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const storeNames = enqueueSync
-      ? [collection, SYNC_QUEUE_STORE]
+      ? [collection, SYNC_QUEUE_STORE, META_STORE]
       : [collection];
     const tx = db.transaction(storeNames, 'readwrite');
     const store = tx.objectStore(collection);
@@ -357,12 +456,16 @@ export class DbEngine {
             }
           : null;
       await store.put(doc);
-      if (op && queue) {
-        await queue.put(op);
-      }
       results.push({ doc, op });
     }
 
+    if (queue) {
+      await this.enqueueOps(
+        queue,
+        tx.objectStore(META_STORE),
+        results.flatMap((r) => (r.op ? [r.op] : [])),
+      );
+    }
     await tx.done;
     return results;
   }
@@ -379,7 +482,7 @@ export class DbEngine {
       op: PendingOp | null;
     }>
   > {
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const all = (await db.getAll(collection)) as Array<
       DocumentMeta & Record<string, unknown>
     >;
@@ -426,10 +529,10 @@ export class DbEngine {
     }
 
     const enqueueSync = options.enqueueSync !== false;
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const collections = [...new Set(ops.map((o) => o.collection))];
     const storeNames = enqueueSync
-      ? [...collections, SYNC_QUEUE_STORE]
+      ? [...collections, SYNC_QUEUE_STORE, META_STORE]
       : collections;
     const tx = db.transaction(storeNames, 'readwrite');
     const queue = enqueueSync ? tx.objectStore(SYNC_QUEUE_STORE) : null;
@@ -460,9 +563,6 @@ export class DbEngine {
             }
           : null;
       await store.put(doc);
-      if (op && queue) {
-        await queue.put(op);
-      }
       results.push({ type: 'put', collection, id: doc.id, doc, op });
     };
 
@@ -482,9 +582,6 @@ export class DbEngine {
             }
           : null;
       await store.put(doc);
-      if (op && queue) {
-        await queue.put(op);
-      }
       results.push({
         type: 'delete',
         collection,
@@ -523,17 +620,26 @@ export class DbEngine {
       }
     }
 
+    if (queue) {
+      await this.enqueueOps(
+        queue,
+        tx.objectStore(META_STORE),
+        results.flatMap((r) => (r.op ? [r.op] : [])),
+      );
+    }
     await tx.done;
     return results;
   }
 
+  /** Pending ops in the order they were written. */
   async getPendingOps(): Promise<PendingOp[]> {
-    const db = this.requireDb();
-    return (await db.getAll(SYNC_QUEUE_STORE)) as PendingOp[];
+    const db = await this.requireDb();
+    const ops = (await db.getAll(SYNC_QUEUE_STORE)) as PendingOp[];
+    return ops.sort(comparePendingOps);
   }
 
   async removePendingOps(opIds: string[]): Promise<void> {
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const tx = db.transaction(SYNC_QUEUE_STORE, 'readwrite');
     for (const opId of opIds) {
       await tx.store.delete(opId);
@@ -546,7 +652,7 @@ export class DbEngine {
     failures: Array<{ opId: string; reason: string }>,
   ): Promise<void> {
     if (failures.length === 0) return;
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const tx = db.transaction(SYNC_QUEUE_STORE, 'readwrite');
     for (const { opId, reason } of failures) {
       const existing = (await tx.store.get(opId)) as PendingOp | undefined;
@@ -557,7 +663,7 @@ export class DbEngine {
   }
 
   async getCursor(): Promise<string | null> {
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const row = (await db.get(META_STORE, CURSOR_KEY)) as
       | { key: string; value: string }
       | undefined;
@@ -565,7 +671,7 @@ export class DbEngine {
   }
 
   async setCursor(cursor: string | null): Promise<void> {
-    const db = this.requireDb();
+    const db = await this.requireDb();
     if (cursor === null) {
       await db.delete(META_STORE, CURSOR_KEY);
     } else {
@@ -587,9 +693,11 @@ export class DbEngine {
       remote: DocumentMeta & Record<string, unknown>;
     };
   }> {
-    const db = this.requireDb();
+    const db = await this.requireDb();
     const { collection, doc, kind } = change;
-    const existing = (await db.get(collection, doc.id)) as
+    // One transaction: a local write cannot slip in between read and write.
+    const tx = db.transaction(collection, 'readwrite');
+    const existing = (await tx.store.get(doc.id)) as
       | (DocumentMeta & Record<string, unknown>)
       | undefined;
 
@@ -615,7 +723,8 @@ export class DbEngine {
     const toStore =
       kind === 'delete' ? { ...doc, _deleted: true } : { ...doc, _deleted: false };
 
-    await db.put(collection, toStore);
+    await tx.store.put(toStore);
+    await tx.done;
     if (existing) {
       return {
         doc: toStore,

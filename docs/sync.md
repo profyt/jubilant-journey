@@ -66,6 +66,8 @@ const db = await createDatabase({
 });
 ```
 
+If `pull` or `push` throws, the sync fails: `lastError` is set, the queue and cursor are kept, and a retry is scheduled with backoff.
+
 Functions run on the **leader tab** (first connected tab with `syncCapable: true`). Other tabs only receive `SyncStatus` broadcasts.
 
 ### Fetch mode (`FetchSyncConfig`)
@@ -104,6 +106,7 @@ HTTP runs inside the SharedWorker via `fetch()`. Push and LWW inspect conflicts 
   "ops": [
     {
       "opId": "uuid",
+      "seq": 12,
       "collection": "todos",
       "kind": "put",
       "doc": {
@@ -127,7 +130,7 @@ HTTP runs inside the SharedWorker via `fetch()`. Push and LWW inspect conflicts 
 }
 ```
 
-Applied `opId`s are removed from the local queue. Optional push `conflicts` trigger `onConflict` with `{ kind: 'push', opId, reason }`.
+Ops arrive in write order; `seq` is their increasing number on that device (absent on ops queued before this field existed). Applied `opId`s are removed from the local queue. Optional push `conflicts` trigger `onConflict` with `{ kind: 'push', opId, reason }`.
 
 On pull, when a remote change competes with an existing local doc, `onConflict` also receives `{ kind: 'lww', outcome: 'local-wins' | 'remote-applied', collection, id, local, remote, reason }` **after** LWW has already decided. This is inspect-only (not a CRDT resolver); re-`put` if the app wants a different final value.
 

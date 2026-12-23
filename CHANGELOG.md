@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Schema upgrades no longer fail with `VersionError`: the IndexedDB version now grows by one instead of being a schema hash
+- An open tab closes its connection when another tab needs to upgrade, then reopens on the next operation
+- Delegate sync: a throwing `pull` / `push` sets `lastError`, keeps the cursor and schedules a retry (was reported as success)
+- Pending ops are pushed in write order; `PendingOp.seq` added
+- Writes made while a sync is running are pushed right after it
+- Another tab takes over delegate sync when the leader tab closes, crashes or stops answering
+- Remaining tabs recover when the browser restarts the SharedWorker after the first tab closes (WebKit); every call used to fail with `Database not initialized`
+- `withOptimisticPut` restores the previous document after a failed update (was deleting it)
+- Concurrent writes and remote changes to one document no longer overwrite each other between read and write
+
+### Changed
+
+- Removing a collection from the schema keeps its stored data (was deleted on upgrade)
+- A changed `keyPath` is reported as `SchemaMismatch` across sessions too, not only within one worker
+
 ## [0.3.0] - 2026-10-20
 
 ### Added

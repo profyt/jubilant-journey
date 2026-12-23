@@ -21,6 +21,8 @@ export interface PortBridgeOptions {
   onConflict?: OnConflictHandler;
 }
 
+const MAX_RESTART_RETRIES = 3;
+
 export class PortBridge {
   private readonly pending = new Map<
     string,
@@ -31,7 +33,13 @@ export class PortBridge {
     }
   >();
   private readonly eventListeners = new Set<EventListener>();
+  private readonly closeListeners = new Set<() => void>();
   private closed = false;
+  private connectRequest: WorkerRequestInput | null = null;
+  private readonly subscriptions = new Map<string, WorkerRequestInput>();
+  private greeted = false;
+  private paused = false;
+  private reconnecting: Promise<void> | null = null;
   private readonly timeoutMs: number;
   private readonly remote?: RemoteSyncAdapter;
   private readonly onConflict?: OnConflictHandler;
@@ -54,7 +62,85 @@ export class PortBridge {
     return () => this.eventListeners.delete(listener);
   }
 
+  onClose(listener: () => void): void {
+    this.closeListeners.add(listener);
+  }
+
+  /** Send `connect` and remember it, so the session survives a worker restart. */
+  async connect(
+    request: Extract<WorkerRequestInput, { type: 'connect' }>,
+  ): Promise<void> {
+    await this.retryOnRestart(() => this.send(request));
+    this.connectRequest = request;
+  }
+
   async call<T = unknown>(
+    request: WorkerRequestInput,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    if (request.type === 'subscribe') {
+      this.subscriptions.set(request.collection, request);
+    } else if (request.type === 'unsubscribe') {
+      this.subscriptions.delete(request.collection);
+    }
+
+    try {
+      return await this.send<T>(request, signal);
+    } catch (err) {
+      if (
+        !this.connectRequest ||
+        request.type === 'disconnect' ||
+        !this.isRestartError(err)
+      ) {
+        throw err;
+      }
+      return this.retryOnRestart(async () => {
+        await this.reconnect();
+        return this.send<T>(request, signal);
+      });
+    }
+  }
+
+  private isRestartError(err: unknown): boolean {
+    return (
+      !this.closed && err instanceof DatabaseError && err.code === 'NotConnected'
+    );
+  }
+
+  private async retryOnRestart<T>(run: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await run();
+      } catch (err) {
+        if (attempt >= MAX_RESTART_RETRIES || !this.isRestartError(err)) {
+          throw err;
+        }
+      }
+    }
+  }
+
+  /**
+   * Browsers may restart a SharedWorker when the tab hosting it closes (WebKit
+   * does). Ports survive, worker state does not: restore this tab's part of it.
+   */
+  private reconnect(): Promise<void> {
+    if (!this.connectRequest) return Promise.resolve();
+    const connect = this.connectRequest;
+    const paused = this.paused;
+    this.reconnecting ??= this.retryOnRestart(async () => {
+      await this.send(connect);
+      for (const subscription of [...this.subscriptions.values()]) {
+        await this.send(subscription);
+      }
+      // resumeSync also schedules whatever the old worker had not pushed yet.
+      await this.send({ type: paused ? 'pauseSync' : 'resumeSync' });
+    }).finally(() => {
+      this.reconnecting = null;
+    });
+    return this.reconnecting;
+  }
+
+  private async send<T = unknown>(
     request: WorkerRequestInput,
     signal?: AbortSignal,
   ): Promise<T> {
@@ -101,6 +187,8 @@ export class PortBridge {
     }
     this.pending.clear();
     this.eventListeners.clear();
+    for (const listener of this.closeListeners) listener();
+    this.closeListeners.clear();
     try {
       this.port.close();
     } catch {
@@ -115,6 +203,17 @@ export class PortBridge {
     }
 
     if (isWorkerEvent(data)) {
+      if (data.kind === 'hello') {
+        if (this.greeted && !this.closed) {
+          this.failLostRequests();
+          this.reconnect().catch(() => undefined); // the next call retries
+        }
+        this.greeted = true;
+        return;
+      }
+      if (data.kind === 'syncStatus') {
+        this.paused = data.status.paused;
+      }
       if (data.kind === 'sync:pull' || data.kind === 'sync:push') {
         await this.handleSyncDelegate(data);
         return;
@@ -125,6 +224,21 @@ export class PortBridge {
       for (const listener of this.eventListeners) {
         listener(data);
       }
+    }
+  }
+
+  /**
+   * Requests sent to the previous worker may never be answered. Fail them now
+   * so `call` resends them. If the old worker ran a write but died before
+   * replying, that write is applied twice with the same content.
+   */
+  private failLostRequests(): void {
+    for (const [requestId, waiter] of this.pending) {
+      clearTimeout(waiter.timer);
+      this.pending.delete(requestId);
+      waiter.reject(
+        new DatabaseError({ code: 'NotConnected', message: 'Worker restarted' }),
+      );
     }
   }
 
@@ -147,12 +261,7 @@ export class PortBridge {
     request: SyncDelegateRequest,
   ): Promise<void> {
     if (!this.remote) {
-      this.port.postMessage({
-        kind: 'sync:pull:result',
-        requestId: request.requestId,
-        changes: [],
-        nextCursor: null,
-      } satisfies SyncDelegateResponse);
+      this.sendSyncError(request, 'This tab has no remote adapter');
       return;
     }
 
@@ -176,22 +285,18 @@ export class PortBridge {
         } satisfies SyncDelegateResponse);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Sync delegate failed';
-      if (request.kind === 'sync:pull') {
-        this.port.postMessage({
-          kind: 'sync:pull:result',
-          requestId: request.requestId,
-          changes: [],
-          nextCursor: null,
-        } satisfies SyncDelegateResponse);
-      } else {
-        this.port.postMessage({
-          kind: 'sync:push:result',
-          requestId: request.requestId,
-          applied: [],
-          conflicts: [{ opId: 'all', reason: message }],
-        } satisfies SyncDelegateResponse);
-      }
+      this.sendSyncError(
+        request,
+        err instanceof Error ? err.message : 'Sync delegate failed',
+      );
     }
+  }
+
+  private sendSyncError(request: SyncDelegateRequest, message: string): void {
+    this.port.postMessage({
+      kind: 'sync:error',
+      requestId: request.requestId,
+      message,
+    } satisfies SyncDelegateResponse);
   }
 }

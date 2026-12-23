@@ -5,6 +5,8 @@ export interface PendingOp {
   collection: string;
   doc: DocumentMeta & Record<string, unknown>;
   kind: 'put' | 'delete';
+  /** Write order on this device. Absent on ops queued before this field existed. */
+  seq?: number;
   /**
    * Set when the server reported a push conflict for this op.
    * Cleared when the op is discarded or successfully applied later.

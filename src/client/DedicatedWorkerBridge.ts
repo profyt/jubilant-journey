@@ -52,7 +52,7 @@ export async function connectDedicatedWorker(
     options.sync ??
     (options.remote ? { kind: 'delegate' } : undefined);
 
-  await bridge.call({
+  await bridge.connect({
     type: 'connect',
     dbName: options.dbName,
     schema: options.schema,

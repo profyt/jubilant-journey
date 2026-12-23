@@ -65,6 +65,17 @@ export class ClientRegistry {
     return true;
   }
 
+  /** Hand leadership from an unresponsive tab to another capable one, if any. */
+  rotateSyncLeader(unresponsiveId: string): void {
+    if (this.syncLeaderId !== unresponsiveId) return;
+    for (const [id, client] of this.clients) {
+      if (id !== unresponsiveId && client.syncCapable) {
+        this.syncLeaderId = id;
+        return;
+      }
+    }
+  }
+
   subscribe(
     clientId: string,
     collection: string,
